@@ -2,6 +2,15 @@
 // Hebrew is the built-in default; add a language by adding an object here.
 window.SIRTUTI_I18N = {
  "en": {
+  "תצוגת תלת־ממד": "3D view",
+  "קודם מוסיפים צורה ללוח": "Add a shape to the board first",
+  "לא הצלחתי לפתוח את התלת־ממד": "Could not open the 3D view",
+  "גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.": "Drag to turn, pinch or scroll to zoom. Two fingers, or Shift and drag, move the view.",
+  "מיקום הדלתות והחלונות להמחשה בלבד.": "Door and window positions are for illustration only.",
+  "גובה קירות לתצוגה": "Wall height in this view",
+  "מבט מלמעלה": "View from above",
+  "איפוס": "Reset",
+  "שמירת תמונה": "Save picture",
   "הצעת מחיר": "Quote",
   "עוזר AI": "AI assistant",
   "שרטוט": "Draw",
@@ -503,6 +512,15 @@ window.SIRTUTI_I18N = {
   "→ ואז סגירה": "→ then closes"
  },
  "fr": {
+  "תצוגת תלת־ממד": "Vue 3D",
+  "קודם מוסיפים צורה ללוח": "Ajoutez d’abord une forme",
+  "לא הצלחתי לפתוח את התלת־ממד": "Impossible d’ouvrir la vue 3D",
+  "גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.": "Faites glisser pour tourner, pincez ou défilez pour zoomer. Deux doigts, ou Maj et glisser, déplacent la vue.",
+  "מיקום הדלתות והחלונות להמחשה בלבד.": "La position des portes et fenêtres est donnée à titre d’illustration.",
+  "גובה קירות לתצוגה": "Hauteur des murs dans cette vue",
+  "מבט מלמעלה": "Vue de dessus",
+  "איפוס": "Réinitialiser",
+  "שמירת תמונה": "Enregistrer l’image",
   "הצעת מחיר": "Devis",
   "עוזר AI": "Assistant IA",
   "שרטוט": "Dessin",

@@ -54,11 +54,12 @@ const ICON={
  brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>',
  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 .9-1 1.7M12 17h.01"/>',
  sync:'<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12A9 9 0 0 1 18.5 5.8L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+ cube:'<path d="m12 2.5 8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3Z"/><path d="m3.8 7.5 8.2 4.6 8.2-4.6M12 12.1v9.2"/>',
  up:'<path d="m18 15-6-6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>'
 };
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
 $('#undoBtn').innerHTML=ic('undo');$('#acctBtn').innerHTML=ic('user');$('#redoBtn').innerHTML=ic('redo');$('#listBtn').innerHTML=ic('folder')+'<span>'+tt("הסקיצות שלי")+'</span>';$('#expBtn').innerHTML=ic('dl');
-$('#magBtn').innerHTML=ic('mag');$('#zinBtn').innerHTML=ic('plus');$('#zoutBtn').innerHTML=ic('minus');$('#fitBtn').innerHTML=ic('fit');
+$('#magBtn').innerHTML=ic('mag');$('#zinBtn').innerHTML=ic('plus');$('#zoutBtn').innerHTML=ic('minus');$('#fitBtn').innerHTML=ic('fit');$('#v3dBtn').innerHTML=ic('cube');
 $('#quoteBtn').innerHTML=ic('quote')+'<span>'+tt("הצעת מחיר")+'</span>';$('#aiBtn').innerHTML=ic('spark')+'<span>'+tt("עוזר AI")+'</span>';$('#moreBtn').innerHTML=ic('menu');
 $('#docQuote').innerHTML=ic('quote');$('#docQuote').title=tt("הצעת מחיר");$('#docQuote').setAttribute('aria-label',tt("הצעת מחיר"));
 [['add','plus',tt("צורה")],['draw','pen',tt("שרטוט")],['quote','quote',tt("הצעת מחיר")],['ai','spark',tt("עוזר AI")],['more','menu',tt("תפריט")]].forEach(([k,i,l])=>{$(`#bnav [data-go="${k}"]`).innerHTML=ic(i)+'<span>'+l+'</span>';});
@@ -133,7 +134,7 @@ const dateStr=t=>new Date(t).toLocaleDateString(LOCALE,{day:'numeric',month:'num
 
 /* ---------- what this person wants to see (kept per device: a phone and a desktop need different things) ---------- */
 const PREF_K='sirtuti.prefs';
-const FEATURES=[['total',tt("סה״כ שטח למעלה")],['quote',tt("הצעות מחיר")],['ai',tt("עוזר AI")],['docs',tt("מסמכי פרויקט")],['magnet',tt("כפתור הצמדה")],['zoom',tt("כפתורי הגדלה")],['scale',tt("סרגל קנה מידה")],['grid',tt("רשת ברקע")],['walls',tt("קירות ופתחים")],['sidelen',tt("מידות על הצלעות")],['perim',tt("היקף על השרטוט")]];
+const FEATURES=[['total',tt("סה״כ שטח למעלה")],['quote',tt("הצעות מחיר")],['ai',tt("עוזר AI")],['docs',tt("מסמכי פרויקט")],['v3d',tt("תצוגת תלת־ממד")],['magnet',tt("כפתור הצמדה")],['zoom',tt("כפתורי הגדלה")],['scale',tt("סרגל קנה מידה")],['grid',tt("רשת ברקע")],['walls',tt("קירות ופתחים")],['sidelen',tt("מידות על הצלעות")],['perim',tt("היקף על השרטוט")]];
 const prefs=(()=>{ let o={}; try{o=JSON.parse(localStorage.getItem(PREF_K)||'{}')||{};}catch(e){}
   const touch=matchMedia('(pointer:coarse)').matches;
   return {theme:['light','dark'].includes(o.theme)?o.theme:'auto',labels:['s','m','l'].includes(o.labels)?o.labels:'m',hide:Array.isArray(o.hide)?o.hide.filter(k=>FEATURES.some(f=>f[0]===k)):(touch?['zoom']:[])}; })();
@@ -1169,11 +1170,10 @@ function pasteShape(){ const c=clone(clip); c.id=uid(); delete c.lock; c.x+=0.5;
 new ResizeObserver(()=>render()).observe($('#wrap'));
 
 /* ---------- sketch name ---------- */
-$('#skname').addEventListener('input',e=>{sk.name=e.target.value;});
-$('#skname').addEventListener('change',()=>scheduleSave());
+$('#skname').addEventListener('input',e=>{sk.name=e.target.value;scheduleSave();});
 
 /* ---------- modal + toast ---------- */
-const modalEl=$('#modal');
+const modalEl=$('#modal'); let view3d=null;
 let backTo=null;
 function modal(h,wide){
   if(modalEl.hidden) backTo=document.activeElement;
@@ -1181,7 +1181,7 @@ function modal(h,wide){
   const card=modalEl.firstChild,t=card.querySelector('h2'); if(t) card.setAttribute('aria-label',t.textContent.trim());
   card.focus({preventScroll:true});
 }
-function closeModal(){ if(modalEl.hidden) return; const priced=!!$('#qSum'); modalEl.hidden=true; modalEl.innerHTML=''; if(priced&&doc) renderDoc(); if(refreshT) setTimeout(afterRemoteSync,0); if(backTo&&backTo.isConnected&&backTo!==document.body) backTo.focus({preventScroll:true}); backTo=null; }
+function closeModal(){ if(modalEl.hidden) return; const priced=!!$('#qSum'); modalEl.hidden=true; modalEl.innerHTML=''; if(view3d){ view3d.destroy(); view3d=null; } if(priced&&doc) renderDoc(); if(refreshT) setTimeout(afterRemoteSync,0); if(backTo&&backTo.isConnected&&backTo!==document.body) backTo.focus({preventScroll:true}); backTo=null; }
 function trapTab(e){
   const f=[...modalEl.querySelectorAll('button,a[href],input,select,textarea,summary')].filter(x=>!x.disabled&&x.offsetParent); if(!f.length) return;
   const i=f.indexOf(document.activeElement); if(e.shiftKey?i<=0:i===f.length-1){ e.preventDefault(); f[e.shiftKey?f.length-1:0].focus(); }
@@ -1858,6 +1858,26 @@ function navState(){ const on=!$('#ai').hidden; $('#aiBtn').classList.toggle('on
 $('#bnav').addEventListener('click',e=>{ const b=e.target.closest('[data-go]'); if(!b) return;
   switch(b.dataset.go){ case 'add': goBoard(); if(draw) endDraw(); showPicker(); break; case 'draw': goBoard(); startDraw(); break; case 'quote': openQuote(); break; case 'ai': openAI(); break; case 'more': showMore(); } });
 
+/* ---------- 3D view ---------- */
+let wall3d=2.7;   // height used only for drawing rooms that have none; it never changes the sketch or a quote
+async function open3d(){
+  const list=sk.shapes.filter(s=>s.kind!=='line'&&!NOTE(s.kind)&&!geom(s).err); if(!list.length){ toast(tt("קודם מוסיפים צורה ללוח")); return; }
+  let m; try{ m=await import('./view3d.js'); }catch(e){ toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
+  const flat=list.some(s=>!s.ht),hasOp=list.some(s=>s.op&&s.op.length);
+  modal(`<h2>${tt("תצוגת תלת־ממד")}${xBtn()}</h2>
+    <div class="v3"><canvas id="v3gl"></canvas><canvas id="v3tx" tabindex="0" role="img" aria-label="${esc(tt("תצוגת תלת־ממד"))}"></canvas></div>
+    <div class="hint">${tt("גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.")}${hasOp?' '+tt("מיקום הדלתות והחלונות להמחשה בלבד."):''}</div>
+    <div class="btnrow">${flat?`<label class="v3h">${tt("גובה קירות לתצוגה")} <input class="f" id="v3h" dir="ltr" value="${esc(dispLen(wall3d))}"></label>`:''}<button class="chip" id="v3top">${tt("מבט מלמעלה")}</button><button class="chip" id="v3home">${tt("איפוס")}</button><button class="primary" id="v3save">${tt("שמירת תמונה")}</button></div>`,true);
+  const view=m.createView($('#v3gl'),$('#v3tx'),{rtl:RTL}); if(!view){ closeModal(); toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
+  view3d=view;
+  const build=()=>view.setScene(m.buildScene(list.map(s=>{const g=geom(s),room=!isOpen(s); return {pts:g.w,circle:g.circle?{x:s.x,y:s.y,r:g.circle}:null,closed:room,ht:s.ht||wall3d,color:s.color,op:s.op,name:s.name,sub:room&&s.showArea!==false?fAU(measures(s,g).area):''};})));
+  build(); $('#v3tx').focus({preventScroll:true});
+  if(flat) $('#v3h').onchange=e=>{ const v=parseLen(e.target.value); if(v>0&&v<=100){ wall3d=v; build(); } e.target.value=dispLen(wall3d); };
+  $('#v3top').onclick=()=>view.top(); $('#v3home').onclick=()=>view.reset();
+  $('#v3save').onclick=async()=>{ try{ if(await saveFile(safeName(sk.name,tt("סקיצה"))+' 3D.png',await view.picture(),'png',tt("תמונה"))==='saved') toast(tt("התמונה נשמרה")); }catch(e){ toast(tt("שמירת הקובץ נכשלה")); } };
+}
+$('#v3dBtn').onclick=open3d;
+
 /* ---------- PDF export ---------- */
 // Pages are drawn on canvases (the browser handles Hebrew/RTL shaping), then packed into a PDF as JPEG images.
 function pdfFromCanvases(canvases){
@@ -2029,7 +2049,7 @@ function maybeTour(){ let seen=true; try{seen=!!localStorage.getItem(TOUR_K);}ca
 
 /* ---------- menu, settings, business details ---------- */
 function showMore(){
-  const rows=[['folder',tt("הסקיצות שלי"),showList],...(shows('docs')?[['file',tt("מסמכי פרויקט"),showProjects]]:[]),null,
+  const rows=[['folder',tt("הסקיצות שלי"),showList],...(shows('docs')?[['file',tt("מסמכי פרויקט"),showProjects]]:[]),...(shows('v3d')?[['cube',tt("תצוגת תלת־ממד"),open3d]]:[]),null,
     ['gear',tt("הגדרות ותצוגה"),showSettings],['brief',tt("פרטי העסק ומחירון"),()=>showBiz()],...(cloud.configured()?[['sync',tt("חשבון וסנכרון"),showAcct]]:[]),null,
     ['dl',tt("גיבוי לקובץ"),async()=>backupOut((await store.list()).filter(x=>!x.example))],['file',tt("ייבוא מקובץ"),pickBackup],['monitor',IS_TAURI?tt("עדכונים"):tt("הורדת האפליקציה"),showDownloads],null,
     ['help',tt("מדריך למשתמש חדש"),()=>showTour(0)],...(matchMedia('(pointer:fine)').matches?[['keyboard',tt("קיצורי מקלדת"),showKeys]]:[])];

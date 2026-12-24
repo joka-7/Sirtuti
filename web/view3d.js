@@ -1,0 +1,196 @@
+/* 3D view of a sketch: every room is raised to its wall height and can be turned, zoomed and saved as a picture.
+ *
+ * Plain WebGL, loaded only when the view is opened. Walls between the viewer and a room are left out, like a doll's
+ * house, so the inside is always visible. The sketch says how many doors and windows a room has but not where they
+ * are, so they are spread over its longest walls. buildScene has no DOM and runs under node --test. */
+
+const SILL = 0.9, MAX_OPENINGS = 60, CIRCLE_STEPS = 48;
+const area2 = (P) => P.reduce((t, a, i) => { const b = P[(i + 1) % P.length]; return t + a[0] * b[1] - b[0] * a[1]; }, 0);
+
+/** Triangles (as index triples) that fill a simple polygon, by ear clipping. */
+export function triangulate(P) {
+  const idx = P.map((_, i) => i), out = [], sign = Math.sign(area2(P)) || 1;
+  const cross = (a, b, c) => ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * sign;
+  const isEar = (a, b, c) => cross(P[a], P[b], P[c]) > 1e-12
+    && !idx.some((k) => k !== a && k !== b && k !== c && cross(P[a], P[b], P[k]) >= 0 && cross(P[b], P[c], P[k]) >= 0 && cross(P[c], P[a], P[k]) >= 0);
+  while (idx.length > 3) {
+    const n = idx.length, i = idx.findIndex((b, j) => isEar(idx[(j + n - 1) % n], b, idx[(j + 1) % n]));
+    if (i < 0) {   // corners on one line, or sides that cross: drop a flat corner if there is one, else fill as well as possible
+      const flat = idx.findIndex((b, j) => Math.abs(cross(P[idx[(j + n - 1) % n]], P[b], P[idx[(j + 1) % n]])) <= 1e-12);
+      if (flat >= 0) { idx.splice(flat, 1); continue; }
+      break;
+    }
+    out.push([idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]]); idx.splice(i, 1);
+  }
+  for (let i = 1; i + 1 < idx.length; i += 1) out.push([idx[0], idx[i], idx[i + 1]]);
+  return out;
+}
+
+/** Spread a room's doors and windows over its walls. Returns {wall, from, w, y, h, t} in metres, measured along the wall. */
+export function placeOpenings(lengths, openings, ht) {
+  const units = openings.flatMap((o) => Array.from({ length: Math.min(o.q, MAX_OPENINGS) }, () => o)).slice(0, MAX_OPENINGS);
+  const walls = lengths.map((L) => ({ L, free: L * 0.94, items: [] }));
+  for (const o of units) {
+    const best = walls.reduce((a, b) => (b.free > a.free ? b : a), walls[0]); if (!best || best.free <= 0.05) break;
+    const w = Math.min(o.w, best.free), h = Math.min(o.h, ht);
+    best.free -= w; best.items.push({ t: o.t, w, h, y: o.t === 'win' ? Math.max(0, Math.min(SILL, ht - h - 0.1)) : 0 });
+  }
+  return walls.flatMap(({ L, items }, wall) => {
+    const gap = (L - items.reduce((t, i) => t + i.w, 0)) / (items.length + 1); let at = 0;
+    return items.map((i) => { at += gap; const o = { ...i, wall, from: at }; at += i.w; return o; });
+  });
+}
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+const WHITE = [1, 1, 1], INK = [0.2, 0.24, 0.3], DOOR = [0.62, 0.43, 0.27], GLASS = [0.62, 0.8, 0.92];
+
+/**
+ * @param {Array} rooms {pts:[[x,y]…] | circle:{x,y,r}, closed, ht, color, op, name, sub}
+ * @returns floor and wall triangles, outline segments, labels and bounds. y of the sketch becomes z; up is y.
+ */
+export function buildScene(rooms) {
+  const floors = [], walls = [], labels = [], min = [Infinity, Infinity], max = [-Infinity, -Infinity]; let top = 0;
+  for (const room of rooms) {
+    let P = room.circle ? Array.from({ length: CIRCLE_STEPS }, (_, i) => { const t = 2 * Math.PI * i / CIRCLE_STEPS; return [room.circle.x + room.circle.r * Math.cos(t), room.circle.y + room.circle.r * Math.sin(t)]; }) : room.pts;
+    if (room.closed && area2(P) < 0) P = [...P].reverse();
+    P.forEach(([x, y]) => { min[0] = Math.min(min[0], x); min[1] = Math.min(min[1], y); max[0] = Math.max(max[0], x); max[1] = Math.max(max[1], y); });
+    top = Math.max(top, room.ht);
+    const base = rgb(room.color), wallCol = mix(base, WHITE, 0.78);
+    if (room.closed) {
+      const tris = triangulate(P);
+      floors.push({ tris: tris.flatMap((t) => t.map((i) => [P[i][0], 0, P[i][1]])), col: mix(base, WHITE, 0.45), lines: P.flatMap((a, i) => { const b = P[(i + 1) % P.length]; return [[a[0], 0, a[1]], [b[0], 0, b[1]]]; }) });
+      if (room.name || room.sub) {
+        // the middle of the largest triangle is always inside the room, also in an L shape
+        const size = (t) => Math.abs(area2(t.map((i) => P[i]))), big = tris.reduce((a, t) => (size(t) > size(a) ? t : a), tris[0]);
+        const A = area2(P), c = P.reduce((t, a, i) => { const b = P[(i + 1) % P.length], k = a[0] * b[1] - b[0] * a[1]; return [t[0] + (a[0] + b[0]) * k, t[1] + (a[1] + b[1]) * k]; }, [0, 0]).map((v) => v / (3 * A));
+        const mid = inside(c, P) ? c : [0, 1].map((k) => big.reduce((t, i) => t + P[i][k], 0) / 3);
+        labels.push({ at: [mid[0], 0, mid[1]], name: room.name, sub: room.sub });
+      }
+    }
+    const n = room.closed ? P.length : P.length - 1, lens = [], sides = [];
+    for (let i = 0; i < n; i += 1) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); lens.push(L); sides.push([a, b, L]); }
+    const open = room.op && !room.circle ? placeOpenings(lens, room.op, room.ht) : [];
+    sides.forEach(([a, b, L], i) => {
+      if (L < 1e-6) return;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, inward = [-uy, 0, ux];   // points into the room, because its corners run clockwise on screen
+      const quad = (from, to, y0, y1, off) => { const at = (d, y) => [a[0] + ux * d + inward[0] * off, y, a[1] + uy * d + inward[2] * off]; const q = [at(from, y0), at(to, y0), at(to, y1), at(from, y1)]; return { tris: [q[0], q[1], q[2], q[0], q[2], q[3]], lines: [q[0], q[1], q[1], q[2], q[2], q[3], q[3], q[0]] }; };
+      const shade = 0.86 + 0.12 * (inward[0] * 0.6 + inward[2] * 0.8), face = quad(0, L, 0, room.ht, 0);
+      const parts = [{ tris: face.tris, col: wallCol.map((v) => v * shade) }];
+      const lines = room.circle ? [face.lines[4], face.lines[5]] : [...face.lines];
+      open.filter((o) => o.wall === i).forEach((o) => {
+        for (const off of room.closed ? [0.02] : [0.02, -0.02]) {
+          const q = quad(o.from, o.from + o.w, o.y, o.y + o.h, off); parts.push({ tris: q.tris, col: o.t === 'win' ? GLASS : DOOR }); lines.push(...q.lines);
+        }
+      });
+      walls.push({ at: [a[0], 0, a[1]], inward, twoSided: !room.closed, parts, lines });
+    });
+  }
+  return { floors, walls, labels, min, max, top };
+}
+function inside([x, y], P) {
+  let hit = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i, i += 1) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) hit = !hit;
+  return hit;
+}
+
+const sub = (a, b) => a.map((v, i) => v - b[i]);
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+const HOME = { yaw: 0.55, pitch: 0.85 }, FOV = 0.7;
+
+/** Draw a scene on a canvas. `labels` is a second canvas on top of it for the text. Returns null without WebGL. */
+export function createView(canvas, labels, { rtl = false } = {}) {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: true, preserveDrawingBuffer: true }); if (!gl) return null;
+  const shader = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec3 c;uniform mat4 m;varying vec3 v;void main(){v=c;gl_Position=m*vec4(p,1.0);}'));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.0);}'));
+  gl.linkProgram(prog); if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  gl.useProgram(prog);
+  const buf = gl.createBuffer(), uM = gl.getUniformLocation(prog, 'm'); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  ['p', 'c'].forEach((n, i) => { const l = gl.getAttribLocation(prog, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 24, i * 12); });
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+
+  let scene = null, floorTris = [0, 0], floorLines = [0, 0], ranges = [], cam = { ...HOME, zoom: 1, pan: [0, 0] }, matrix = null, frame = 0;
+  function setScene(next) {
+    scene = next; const data = []; let count = 0;
+    const put = (pts, col) => { const from = count; for (const p of pts) data.push(...p, ...col); count += pts.length; return [from, pts.length]; };
+    let from = count; scene.floors.forEach((f) => put(f.tris, f.col)); floorTris = [from, count - from];
+    from = count; scene.floors.forEach((f) => put(f.lines, INK)); floorLines = [from, count - from];
+    ranges = scene.walls.map((w) => { const a = count; w.parts.forEach((q) => put(q.tris, q.col)); return { w, tris: [a, count - a], lines: put(w.lines, INK) }; });
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW); draw();
+  }
+  function camera() {
+    const c = [(scene.min[0] + scene.max[0]) / 2 + cam.pan[0], scene.top * 0.35, (scene.min[1] + scene.max[1]) / 2 + cam.pan[1]];
+    const R = Math.max(0.5, Math.hypot(scene.max[0] - scene.min[0], scene.max[1] - scene.min[1], scene.top) * 0.42), asp = canvas.width / canvas.height;
+    const d = R / Math.sin(Math.atan(Math.tan(FOV / 2) * Math.min(1, asp))) / cam.zoom;
+    const eye = [c[0] + d * Math.cos(cam.pitch) * Math.sin(cam.yaw), c[1] + d * Math.sin(cam.pitch), c[2] + d * Math.cos(cam.pitch) * Math.cos(cam.yaw)];
+    const f = unit(sub(c, eye)), s = [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)], u = cross3(s, f), k = 1 / Math.tan(FOV / 2), near = Math.max(d / 200, d - R * 4), far = d + R * 4 + 10;
+    const A = -(far + near) / (far - near), B = -2 * far * near / (far - near), row = (v, m, e) => [v[0] * m, v[1] * m, v[2] * m, e * m];
+    const X = row(s, k / asp, -dot(s, eye)), Y = row(u, k, -dot(u, eye)), Z = [-f[0] * A, -f[1] * A, -f[2] * A, dot(f, eye) * A + B], W = [f[0], f[1], f[2], -dot(f, eye)];
+    matrix = new Float32Array([0, 1, 2, 3].flatMap((i) => [X[i], Y[i], Z[i], W[i]]));
+    return { eye, d };
+  }
+  const project = (p) => { const m = matrix, r = [0, 1, 3].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]); return r[2] > 0 ? [(r[0] / r[2] + 1) / 2 * canvas.width, (1 - r[1] / r[2]) / 2 * canvas.height] : null; };
+  function render() {
+    frame = 0; if (!scene || !canvas.isConnected) return;
+    const dpr = Math.min(3, window.devicePixelRatio || 1), w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr); if (!w || !h) return;
+    for (const c of [canvas, labels]) if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const { eye } = camera(); gl.uniformMatrix4fv(uM, false, matrix);
+    if (floorTris[1]) gl.drawArrays(gl.TRIANGLES, ...floorTris);
+    const seen = ranges.filter((r) => r.w.twoSided || dot(r.w.inward, sub(eye, r.w.at)) > 0);
+    seen.forEach((r) => gl.drawArrays(gl.TRIANGLES, ...r.tris));
+    if (floorLines[1]) gl.drawArrays(gl.LINES, ...floorLines);
+    seen.forEach((r) => gl.drawArrays(gl.LINES, ...r.lines));
+    const t = labels.getContext('2d'); t.clearRect(0, 0, w, h); t.textAlign = 'center'; t.textBaseline = 'middle'; t.lineJoin = 'round'; t.direction = rtl ? 'rtl' : 'ltr'; t.strokeStyle = '#fff'; t.lineWidth = 4 * dpr;
+    const taken = [];
+    scene.labels.forEach((l) => {
+      const p = project(l.at); if (!p) return;
+      const rows = [[l.name, 700, 14, '#1c232d'], [l.sub, 600, 12.5, '#b44612']].filter((r) => r[0]);
+      const tw = Math.max(...rows.map(([s, wt, size]) => { t.font = `${wt} ${size * dpr}px Rubik, sans-serif`; return t.measureText(s).width; })), box = [p[0] - tw / 2, p[1] - 18 * dpr, p[0] + tw / 2, p[1] + 18 * dpr];
+      if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return; taken.push(box);
+      rows.forEach(([s, wt, size, col], i) => { const y = p[1] + (i - (rows.length - 1) / 2) * 18 * dpr; t.font = `${wt} ${size * dpr}px Rubik, sans-serif`; t.strokeText(s, p[0], y); t.fillStyle = col; t.fillText(s, p[0], y); });
+    });
+  }
+  const draw = () => { if (!frame) frame = requestAnimationFrame(render); };
+  const turn = (dx, dy) => { cam.yaw -= dx; cam.pitch = Math.min(Math.PI / 2, Math.max(0.15, cam.pitch + dy)); draw(); };
+  const zoom = (f) => { cam.zoom = Math.min(12, Math.max(0.4, cam.zoom * f)); draw(); };
+  function pan(dx, dy) {   // pixels on screen → metres on the floor
+    const R = Math.hypot(scene.max[0] - scene.min[0], scene.max[1] - scene.min[1]) || 1, k = R / Math.min(canvas.clientWidth, canvas.clientHeight) / cam.zoom, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw), lim = (v) => Math.min(R, Math.max(-R, v));
+    cam.pan = [lim(cam.pan[0] - (dx * c + dy * s) * k), lim(cam.pan[1] - (-dx * s + dy * c) * k)]; draw();
+  }
+
+  const fingers = new Map();
+  labels.addEventListener('pointerdown', (e) => { labels.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); });
+  labels.addEventListener('pointermove', (e) => {
+    const was = fingers.get(e.pointerId); if (!was) return; const now = [e.clientX, e.clientY], dx = now[0] - was[0], dy = now[1] - was[1];
+    if (fingers.size === 1) { if (e.shiftKey || e.buttons === 2) pan(dx, dy); else turn(dx * 0.01, dy * 0.01); } else if (fingers.size === 2) {
+      const other = [...fingers].find(([id]) => id !== e.pointerId)[1], gap = (p) => Math.hypot(p[0] - other[0], p[1] - other[1]) || 1;
+      zoom(gap(now) / gap(was)); pan(dx / 2, dy / 2);
+    }
+    fingers.set(e.pointerId, now);
+  });
+  for (const t of ['pointerup', 'pointercancel']) labels.addEventListener(t, (e) => fingers.delete(e.pointerId));
+  labels.addEventListener('contextmenu', (e) => e.preventDefault());
+  labels.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  labels.addEventListener('keydown', (e) => {
+    const k = { ArrowLeft: () => turn(0.12, 0), ArrowRight: () => turn(-0.12, 0), ArrowUp: () => turn(0, 0.1), ArrowDown: () => turn(0, -0.1), '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2) }[e.key];
+    if (k) { e.preventDefault(); k(); }
+  });
+  new ResizeObserver(draw).observe(canvas);
+  return {
+    setScene, zoom,
+    top() { cam = { yaw: 0, pitch: Math.PI / 2, zoom: 1, pan: [0, 0] }; draw(); },
+    reset() { cam = { ...HOME, zoom: 1, pan: [0, 0] }; draw(); },
+    /** The current view as a PNG on white. */
+    picture() {
+      render(); const c = document.createElement('canvas'); c.width = canvas.width; c.height = canvas.height;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(canvas, 0, 0); x.drawImage(labels, 0, 0);
+      return new Promise((r) => { c.toBlob(r, 'image/png'); });
+    },
+    destroy() { cancelAnimationFrame(frame); scene = null; const x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); },
+  };
+}

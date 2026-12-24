@@ -25,6 +25,7 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - Choose whether the date appears in the header of exported PNG/PDF/Word files.
 - Drag, rotate, snap to other shapes' corners, duplicate, undo/redo, bring to front / send to back.
 - **Price quotes:** line items measured from the sketch (floor area, wall area, perimeter) or by unit and hour, with waste, discount and VAT. Wall area uses the wall height of each room minus its doors and windows. Prices you type are remembered as a price list, your business details appear at the top, and the quote exports to PDF, to a project document or as text.
+- **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
 - **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own Anthropic API key, kept only on the device.
 - Choose what you see: hide the features and drawing details you do not need, light or dark theme, label size.
 - Search, sort and pin sketches. Deleted ones stay in the trash for 30 days.
@@ -69,6 +70,7 @@ web/                         The app (static, no build step)
   app.css                    Styles
   app.js                     The app: board, lists, documents, quotes, exports, sync glue
   model.js                   Data rules with no DOM: validation of every sketch, quote arithmetic, conflict rules
+  view3d.js                  3D view (WebGL, loaded on demand)
   ai.js                      AI assistant (ES module, loaded on demand)
   i18n.js                    English and French translations (keys are the Hebrew source strings)
   drive-sync.js              Google Drive sync (ES module, loaded on demand)
@@ -81,9 +83,10 @@ web/                         The app (static, no build step)
   icons/
 src-tauri/                   Desktop app (Tauri 2) wrapping web/
 tools/*-entry.js             Entries for the vendor bundles
-tests/                       Unit tests (node --test)
+tests/                       Unit tests (node --test), and browser tests in tests/e2e (Playwright)
 .github/workflows/
-  pages.yml                  Deploys web/ to GitHub Pages on push to main
+  tests.yml                  Unit and browser tests on every pull request
+  pages.yml                  Runs the tests, then deploys web/ to GitHub Pages on push to main
   release.yml                Builds desktop installers on tag push (v*)
 ```
 
@@ -98,6 +101,8 @@ npm install
 npm run dev                  # serve web/ at http://localhost:8000
 npm run tauri dev            # run the desktop app (needs Rust + Tauri prerequisites)
 npm test                     # unit tests
+npx playwright install chromium   # once, for the browser tests
+npm run test:e2e             # browser tests
 npm run build:docx           # rebuild web/vendor/docx.js after upgrading docx
 npm run build:anthropic      # rebuild web/vendor/anthropic.js after upgrading the SDK
 ```
