@@ -25,7 +25,10 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - Choose whether the date appears in the header of exported PNG/PDF/Word files.
 - Drag, rotate, snap to other shapes' corners, duplicate, undo/redo, bring to front / send to back.
 - **Price quotes:** line items measured from the sketch (floor area, wall area, perimeter) or by unit and hour, with waste, discount and VAT. Wall area uses the wall height of each room minus its doors and windows. Prices you type are remembered as a price list, your business details appear at the top, and the quote exports to PDF, to a project document or as text.
+- **Doors and windows:** drag each one to its place on the wall, with the distance to the corners shown; tap a door to change which way it opens. Their area comes off the wall area, and they appear in exports and in 3D.
+- **Several shapes at once:** select with Shift, by dragging an area or with the select button on a phone, then move, copy, recolour, lock or delete them together.
 - **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
+- **Site photos** in project documents, with captions, in Word, PDF, backups and Drive sync.
 - **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own Anthropic API key, kept only on the device.
 - Choose what you see: hide the features and drawing details you do not need, light or dark theme, label size.
 - Search, sort and pin sketches. Deleted ones stay in the trash for 30 days.
@@ -70,6 +73,7 @@ web/                         The app (static, no build step)
   app.css                    Styles
   app.js                     The app: board, lists, documents, quotes, exports, sync glue
   model.js                   Data rules with no DOM: validation of every sketch, quote arithmetic, conflict rules
+  photos.js                  Site photos (IndexedDB)
   view3d.js                  3D view (WebGL, loaded on demand)
   ai.js                      AI assistant (ES module, loaded on demand)
   i18n.js                    English and French translations (keys are the Hebrew source strings)

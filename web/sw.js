@@ -1,7 +1,7 @@
 // Sirtuti service worker: every file of a version is cached together, so the app opens instantly and works with
 // no signal, and a page never mixes files of two versions. The Pages workflow stamps VERSION on each deploy.
 const VERSION = 'sirtuti-dev';
-const FILES = ['index.html', 'app.css', 'app.js', 'model.js', 'ai.js', 'view3d.js', 'i18n.js', 'drive-config.js', 'drive-sync.js', 'privacy.html', 'manifest.webmanifest',
+const FILES = ['index.html', 'app.css', 'app.js', 'model.js', 'ai.js', 'view3d.js', 'photos.js', 'i18n.js', 'drive-config.js', 'drive-sync.js', 'privacy.html', 'manifest.webmanifest',
   'vendor/docx.js', 'vendor/anthropic.js', 'fonts/rubik-hebrew.woff2', 'fonts/rubik-latin.woff2', 'fonts/rubik-latin-ext.woff2',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 

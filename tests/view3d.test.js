@@ -37,3 +37,15 @@ test('an open wall line has walls seen from both sides and no floor', () => {
   const s = buildScene([{ pts: [[0, 0], [3, 0], [3, 2]], closed: false, ht: 1, color: '#2f6fb0' }]);
   assert.deepEqual([s.walls.length, s.floors.length, s.walls.every((w) => w.twoSided)], [2, 0, true]);
 });
+test('a placed door stands on the same wall in 3D as on the plan, whichever way the corners run', () => {
+  const P = [[0, 0], [6, 0], [6, 4], [0, 4]], op = [{ t: 'door', w: 1, h: 2, q: 1, at: [[1, 0.25, 0]] }];   // right wall, 1 m from the top corner
+  const mirrored = P.map(([x, y]) => [6 - x, y]);
+  for (const [pts, x] of [[P, 6], [mirrored, 0]]) {
+    const wall = buildScene([{ pts, closed: true, ht: 2.5, color: '#2f6fb0', op }]).walls.find((w) => w.parts.length > 1);
+    const door = wall.parts[1].tris; for (const [dx, , dz] of door) { assert.ok(Math.abs(dx - x) < 0.03); assert.ok(dz > 0.49 && dz < 1.51); }
+  }
+});
+test('a round room keeps its door on the circle', () => {
+  const s = buildScene([{ circle: { x: 0, y: 0, r: 2 }, closed: true, ht: 2.5, color: '#2f6fb0', op: [{ t: 'door', w: 1, h: 2, q: 1, at: [[0, 0.25, 0]] }] }]);
+  const [door] = s.walls.flatMap((w) => w.parts.slice(1)); for (const [x, , y] of door.tris) { assert.ok(Math.abs(Math.hypot(x, y) - 1.98) < 0.01 && y > 1.8); }
+});

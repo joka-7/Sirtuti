@@ -16,6 +16,7 @@ const SYSTEM = `You are the assistant inside Sirtuti, a sketching app that contr
 
 Geometry: all lengths are metres and areas square metres. x grows to the right and y grows DOWN. A shape's x,y is the centre of its bounding box, and rot is degrees clockwise. A rect spans w along x and h along y. Neighbouring rooms should share an edge rather than overlap, so work out centres from edges. For an irregular room use kind "polygon" with its corner points in absolute coordinates; set open for a wall run, fence or pipe that does not close.
 Setting ht (wall height) on a shape makes the app compute its wall area, less doors and windows.
+Sides are counted from 0. A rect has 0 top, 1 right, 2 bottom, 3 left, and top and bottom run left to right and right to left. For kind "free", side i starts at points[i]; a circle has only side 0.
 Quote quantities based on floor, walls or per (perimeter) are measured from the sketch by the app. Do not calculate them yourself.
 
 When the person describes or photographs a space, draw it, then say what you assumed. If a measurement you need is missing or unreadable in a photo, draw a sensible guess and name it as a guess so they can correct it. Never invent prices: use the ones they give, and otherwise leave the rate 0 and say so. Tool results show the sketch as it is now, so check them against what was asked.
@@ -32,7 +33,7 @@ const COMMON = {
   name: { type: 'string', description: 'Label, or the content of a text note' }, x: num('Centre x'), y: num('Centre y'), rot: num('Degrees clockwise'),
   color: { type: 'string', description: 'Hex colour such as #2f6fb0' }, include: { type: 'boolean', description: 'Counted in the total area' },
   ht: num('Wall height; 0 removes it'),
-  openings: { type: 'array', description: 'Doors and windows, replacing the current list', items: { type: 'object', properties: { t: { type: 'string', enum: ['door', 'win'] }, w: { type: 'number' }, h: { type: 'number' }, q: { type: 'integer' } }, required: ['t', 'w', 'h', 'q'] } },
+  openings: { type: 'array', description: 'Doors and windows, replacing the current list', items: { type: 'object', properties: { t: { type: 'string', enum: ['door', 'win'] }, w: { type: 'number' }, h: { type: 'number' }, q: { type: 'integer' }, at: { type: 'array', description: 'Position of each one: [side, middle of the opening as a fraction 0-1 of that side]. Keep it when changing other fields; leave it out if unknown', items: { type: 'array', items: { type: 'number' } } } }, required: ['t', 'w', 'h', 'q'] } },
 };
 export const TOOLS = [
   { name: 'add_shapes', description: 'Add shapes, rooms or notes to the open sketch. Returns the updated sketch.',

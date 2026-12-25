@@ -369,3 +369,16 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;paddi
 .v3 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #v3tx{cursor:grab}#v3tx:active{cursor:grabbing}#v3tx:focus{outline:none}#v3tx:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
 .v3h{display:flex;align-items:center;gap:8px}.v3h .f{width:92px}
+
+/* doors and windows, choosing several shapes, photos */
+.op{pointer-events:none}
+[data-opn]{cursor:grab}.opg{fill:var(--panel);stroke:var(--accent);stroke-width:2}
+.opd{font-size:13px;font-weight:700;fill:var(--accent);stroke:var(--board);paint-order:stroke;pointer-events:none}
+.mbox{fill:var(--accent);fill-opacity:.1;stroke:var(--accent);stroke-dasharray:5 4}
+.gn{flex:1;font-size:17px;align-self:center}.gn small{font-weight:500;color:var(--ink-2);font-size:14px;margin-inline-start:6px}
+@media (max-width:899px){.shead:has(.gn){margin-bottom:0}.sheet:has(.gn) .row{margin-top:8px}.sheet:has(.gn) .chip{padding:7px 8px;font-size:13px}}
+.bimg{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel)}
+.bimg img{display:block;width:100%;height:auto;max-height:460px;object-fit:contain;background:var(--paper)}
+.bimg.none img{display:none}.bimg.none::before{content:attr(data-none);display:block;padding:22px 14px;text-align:center;color:var(--ink-2)}
+.bcap{width:100%;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;padding:9px 12px}
+.addbar .chip svg{width:16px;height:16px}

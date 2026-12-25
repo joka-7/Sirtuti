@@ -1,10 +1,11 @@
 /* 3D view of a sketch: every room is raised to its wall height and can be turned, zoomed and saved as a picture.
  *
  * Plain WebGL, loaded only when the view is opened. Walls between the viewer and a room are left out, like a doll's
- * house, so the inside is always visible. The sketch says how many doors and windows a room has but not where they
- * are, so they are spread over its longest walls. buildScene has no DOM and runs under node --test. */
+ * house, so the inside is always visible. buildScene has no DOM and runs under node --test. */
 
-const SILL = 0.9, MAX_OPENINGS = 60, CIRCLE_STEPS = 48;
+import { layoutOpenings } from './model.js';
+
+const SILL = 0.9, CIRCLE_STEPS = 48;
 const area2 = (P) => P.reduce((t, a, i) => { const b = P[(i + 1) % P.length]; return t + a[0] * b[1] - b[0] * a[1]; }, 0);
 
 /** Triangles (as index triples) that fill a simple polygon, by ear clipping. */
@@ -26,20 +27,10 @@ export function triangulate(P) {
   return out;
 }
 
-/** Spread a room's doors and windows over its walls. Returns {wall, from, w, y, h, t} in metres, measured along the wall. */
-export function placeOpenings(lengths, openings, ht) {
-  const units = openings.flatMap((o) => Array.from({ length: Math.min(o.q, MAX_OPENINGS) }, () => o)).slice(0, MAX_OPENINGS);
-  const walls = lengths.map((L) => ({ L, free: L * 0.94, items: [] }));
-  for (const o of units) {
-    const best = walls.reduce((a, b) => (b.free > a.free ? b : a), walls[0]); if (!best || best.free <= 0.05) break;
-    const w = Math.min(o.w, best.free), h = Math.min(o.h, ht);
-    best.free -= w; best.items.push({ t: o.t, w, h, y: o.t === 'win' ? Math.max(0, Math.min(SILL, ht - h - 0.1)) : 0 });
-  }
-  return walls.flatMap(({ L, items }, wall) => {
-    const gap = (L - items.reduce((t, i) => t + i.w, 0)) / (items.length + 1); let at = 0;
-    return items.map((i) => { at += gap; const o = { ...i, wall, from: at }; at += i.w; return o; });
-  });
-}
+/** A room's doors and windows with their height on the wall: {wall, from, w, y, h, t} in metres, measured along the wall. */
+export const placeOpenings = (lengths, openings, ht) => layoutOpenings(lengths, openings).map((o) => {
+  const h = Math.min(o.h, ht); return { ...o, h, y: o.t === 'win' ? Math.max(0, Math.min(SILL, ht - h - 0.1)) : 0 };
+});
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -53,7 +44,7 @@ export function buildScene(rooms) {
   const floors = [], walls = [], labels = [], min = [Infinity, Infinity], max = [-Infinity, -Infinity]; let top = 0;
   for (const room of rooms) {
     let P = room.circle ? Array.from({ length: CIRCLE_STEPS }, (_, i) => { const t = 2 * Math.PI * i / CIRCLE_STEPS; return [room.circle.x + room.circle.r * Math.cos(t), room.circle.y + room.circle.r * Math.sin(t)]; }) : room.pts;
-    if (room.closed && area2(P) < 0) P = [...P].reverse();
+    const turned = room.closed && area2(P) < 0; if (turned) P = [...P].reverse();
     P.forEach(([x, y]) => { min[0] = Math.min(min[0], x); min[1] = Math.min(min[1], y); max[0] = Math.max(max[0], x); max[1] = Math.max(max[1], y); });
     top = Math.max(top, room.ht);
     const base = rgb(room.color), wallCol = mix(base, WHITE, 0.78);
@@ -70,23 +61,34 @@ export function buildScene(rooms) {
     }
     const n = room.closed ? P.length : P.length - 1, lens = [], sides = [];
     for (let i = 0; i < n; i += 1) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); lens.push(L); sides.push([a, b, L]); }
-    const open = room.op && !room.circle ? placeOpenings(lens, room.op, room.ht) : [];
+    let open = [];
+    if (room.op && room.circle) {   // a round wall is one long side; each opening hangs on the step of the circle its middle is on
+      const { x, y, r } = room.circle, spot = (d) => [x + (r - 0.02) * Math.cos(d / r), y + (r - 0.02) * Math.sin(d / r)];
+      open = placeOpenings([2 * Math.PI * r], room.op, room.ht).map((o) => ({ ...o, wall: Math.floor((o.from + o.w / 2) / (2 * Math.PI * r) * CIRCLE_STEPS) % CIRCLE_STEPS, ends: [spot(o.from), spot(o.from + o.w)] }));
+    } else if (room.op) {   // sides are counted the way the sketch draws them, also when the corners had to be turned round here
+      const side = (i) => (turned ? (2 * n - 2 - i) % n : i);
+      open = placeOpenings(lens.map((_, i) => lens[side(i)]), room.op, room.ht).map((o) => ({ ...o, wall: side(o.wall), from: turned ? lens[side(o.wall)] - o.from - o.w : o.from }));
+    }
     sides.forEach(([a, b, L], i) => {
       if (L < 1e-6) return;
       const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, inward = [-uy, 0, ux];   // points into the room, because its corners run clockwise on screen
-      const quad = (from, to, y0, y1, off) => { const at = (d, y) => [a[0] + ux * d + inward[0] * off, y, a[1] + uy * d + inward[2] * off]; const q = [at(from, y0), at(to, y0), at(to, y1), at(from, y1)]; return { tris: [q[0], q[1], q[2], q[0], q[2], q[3]], lines: [q[0], q[1], q[1], q[2], q[2], q[3], q[3], q[0]] }; };
+      const quad = (from, to, y0, y1, off) => upright([from, to].map((d) => [a[0] + ux * d + inward[0] * off, a[1] + uy * d + inward[2] * off]), y0, y1);
       const shade = 0.86 + 0.12 * (inward[0] * 0.6 + inward[2] * 0.8), face = quad(0, L, 0, room.ht, 0);
       const parts = [{ tris: face.tris, col: wallCol.map((v) => v * shade) }];
       const lines = room.circle ? [face.lines[4], face.lines[5]] : [...face.lines];
       open.filter((o) => o.wall === i).forEach((o) => {
         for (const off of room.closed ? [0.02] : [0.02, -0.02]) {
-          const q = quad(o.from, o.from + o.w, o.y, o.y + o.h, off); parts.push({ tris: q.tris, col: o.t === 'win' ? GLASS : DOOR }); lines.push(...q.lines);
+          const q = o.ends ? upright(o.ends, o.y, o.y + o.h) : quad(o.from, o.from + o.w, o.y, o.y + o.h, off); parts.push({ tris: q.tris, col: o.t === 'win' ? GLASS : DOOR }); lines.push(...q.lines);
         }
       });
       walls.push({ at: [a[0], 0, a[1]], inward, twoSided: !room.closed, parts, lines });
     });
   }
   return { floors, walls, labels, min, max, top };
+}
+function upright([a, b], y0, y1) {
+  const q = [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]];
+  return { tris: [q[0], q[1], q[2], q[0], q[2], q[3]], lines: [q[0], q[1], q[1], q[2], q[2], q[3], q[3], q[0]] };
 }
 function inside([x, y], P) {
   let hit = false;

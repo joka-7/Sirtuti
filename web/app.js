@@ -1,4 +1,5 @@
-import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
+import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, layoutOpenings, cleanPhoto, photoIds, HINGE, OUTWARD, GUESS, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
+import { photoDb, shrink, photoBytes } from './photos.js';
 
 /* ---------- language ---------- */
 const LANG=(()=>{try{const v=localStorage.getItem('sirtuti.lang');if(v==='he'||v==='en'||v==='fr')return v;
@@ -54,12 +55,14 @@ const ICON={
  brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/>',
  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 .9-1 1.7M12 17h.01"/>',
  sync:'<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12A9 9 0 0 1 18.5 5.8L21 8"/><path d="M21 3v5h-5M3 21v-5h5"/>',
+ multi:'<path d="M4 4h4M12 4h4M4 4v4M4 12v4M20 12v8h-8"/><path d="m7 7 3.6 9 1.6-3.8L16 10.6Z"/>',
+ lock:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
  cube:'<path d="m12 2.5 8.5 4.8v9.4L12 21.5l-8.5-4.8V7.3Z"/><path d="m3.8 7.5 8.2 4.6 8.2-4.6M12 12.1v9.2"/>',
  up:'<path d="m18 15-6-6-6 6"/>', down:'<path d="m6 9 6 6 6-6"/>'
 };
 const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
 $('#undoBtn').innerHTML=ic('undo');$('#acctBtn').innerHTML=ic('user');$('#redoBtn').innerHTML=ic('redo');$('#listBtn').innerHTML=ic('folder')+'<span>'+tt("הסקיצות שלי")+'</span>';$('#expBtn').innerHTML=ic('dl');
-$('#magBtn').innerHTML=ic('mag');$('#zinBtn').innerHTML=ic('plus');$('#zoutBtn').innerHTML=ic('minus');$('#fitBtn').innerHTML=ic('fit');$('#v3dBtn').innerHTML=ic('cube');
+$('#magBtn').innerHTML=ic('mag');$('#zinBtn').innerHTML=ic('plus');$('#zoutBtn').innerHTML=ic('minus');$('#fitBtn').innerHTML=ic('fit');$('#v3dBtn').innerHTML=ic('cube');$('#pickBtn').innerHTML=ic('multi');
 $('#quoteBtn').innerHTML=ic('quote')+'<span>'+tt("הצעת מחיר")+'</span>';$('#aiBtn').innerHTML=ic('spark')+'<span>'+tt("עוזר AI")+'</span>';$('#moreBtn').innerHTML=ic('menu');
 $('#docQuote').innerHTML=ic('quote');$('#docQuote').title=tt("הצעת מחיר");$('#docQuote').setAttribute('aria-label',tt("הצעת מחיר"));
 [['add','plus',tt("צורה")],['draw','pen',tt("שרטוט")],['quote','quote',tt("הצעת מחיר")],['ai','spark',tt("עוזר AI")],['more','menu',tt("תפריט")]].forEach(([k,i,l])=>{$(`#bnav [data-go="${k}"]`).innerHTML=ic(i)+'<span>'+l+'</span>';});
@@ -134,7 +137,7 @@ const dateStr=t=>new Date(t).toLocaleDateString(LOCALE,{day:'numeric',month:'num
 
 /* ---------- what this person wants to see (kept per device: a phone and a desktop need different things) ---------- */
 const PREF_K='sirtuti.prefs';
-const FEATURES=[['total',tt("סה״כ שטח למעלה")],['quote',tt("הצעות מחיר")],['ai',tt("עוזר AI")],['docs',tt("מסמכי פרויקט")],['v3d',tt("תצוגת תלת־ממד")],['magnet',tt("כפתור הצמדה")],['zoom',tt("כפתורי הגדלה")],['scale',tt("סרגל קנה מידה")],['grid',tt("רשת ברקע")],['walls',tt("קירות ופתחים")],['sidelen',tt("מידות על הצלעות")],['perim',tt("היקף על השרטוט")]];
+const FEATURES=[['total',tt("סה״כ שטח למעלה")],['quote',tt("הצעות מחיר")],['ai',tt("עוזר AI")],['docs',tt("מסמכי פרויקט")],['v3d',tt("תצוגת תלת־ממד")],['magnet',tt("כפתור הצמדה")],['multi',tt("בחירת כמה צורות")],['zoom',tt("כפתורי הגדלה")],['scale',tt("סרגל קנה מידה")],['grid',tt("רשת ברקע")],['walls',tt("קירות ופתחים")],['sidelen',tt("מידות על הצלעות")],['perim',tt("היקף על השרטוט")]];
 const prefs=(()=>{ let o={}; try{o=JSON.parse(localStorage.getItem(PREF_K)||'{}')||{};}catch(e){}
   const touch=matchMedia('(pointer:coarse)').matches;
   return {theme:['light','dark'].includes(o.theme)?o.theme:'auto',labels:['s','m','l'].includes(o.labels)?o.labels:'m',hide:Array.isArray(o.hide)?o.hide.filter(k=>FEATURES.some(f=>f[0]===k)):(touch?['zoom']:[])}; })();
@@ -211,6 +214,28 @@ function centroid(P){
   return [cx/(6*A),cy/(6*A)];
 }
 
+// Doors and windows on the walls. Lengths are those of the sides as they are drawn; a circle is one round side.
+const sideLens=g=>g.circle?[2*Math.PI*g.circle]:g.w.slice(0,g.closed?g.w.length:-1).map((a,i)=>dist(a,g.w[(i+1)%g.w.length]));
+const opens=(s,g)=>s.op&&s.kind!=='line'&&!NOTE(s.kind)&&!g.err?layoutOpenings(sideLens(g),s.op):[];
+function openEnds(o,s,g,T){ // its two ends on screen and the direction into the room
+  const S=([x,y])=>[x*T.k+T.ox,y*T.k+T.oy]; let a,b,n;
+  if(g.circle){ const at=d=>S([s.x+g.circle*Math.cos(d/g.circle),s.y+g.circle*Math.sin(d/g.circle)]),m=(o.from+o.w/2)/g.circle; a=at(o.from); b=at(o.from+o.w); n=[-Math.cos(m),-Math.sin(m)]; }
+  else{ const p=g.w[o.wall],q=g.w[(o.wall+1)%g.w.length],L=dist(p,q),u=[(q[0]-p[0])/L,(q[1]-p[1])/L],at=d=>S([p[0]+u[0]*d,p[1]+u[1]*d]),k=g.closed&&sarea(g.w)<0?-1:1; a=at(o.from); b=at(o.from+o.w); n=[-u[1]*k,u[0]*k]; }
+  return {a,b,n,len:dist(a,b)};
+}
+function openSVG(s,g,T,exp){
+  return opens(s,g).filter(o=>!(exp&&o.flags&GUESS)).map(o=>{   // a place the app guessed is shown faded here and never printed
+    const {a,b,n,len}=openEnds(o,s,g,T),f=v=>v.map(x=>x.toFixed(1)).join(' '),off=(p,d)=>[p[0]+n[0]*d,p[1]+n[1]*d];
+    let d=`<path d="M${f(a)}${g.circle?`A${g.circle*T.k} ${g.circle*T.k} 0 0 1 `:'L'}${f(b)}" fill="none" stroke="${exp?'#fff':'var(--board)'}" stroke-width="${o.t==='win'?7:5}"/>`;
+    if(o.t==='win') d+=`<path d="M${f(off(a,-3))}L${f(off(b,-3))}L${f(off(b,3))}L${f(off(a,3))}ZM${f(a)}L${f(b)}" fill="none" stroke="#3b84b8" stroke-width="1.4"/>`;
+    else{
+      const [h,e]=o.flags&HINGE?[b,a]:[a,b],leaf=off(h,o.flags&OUTWARD?-len:len),cw=(leaf[0]-h[0])*(e[1]-h[1])-(leaf[1]-h[1])*(e[0]-h[0])>0?1:0;
+      d+=`<path d="M${f(h)}L${f(leaf)}" stroke="#9a6236" stroke-width="2.4" stroke-linecap="round"/><path d="M${f(leaf)}A${len.toFixed(1)} ${len.toFixed(1)} 0 0 ${cw} ${f(e)}" fill="none" stroke="#9a6236" stroke-width="1.2"/>`;
+    }
+    return `<g class="op"${o.flags&GUESS?' opacity=".5" stroke-dasharray="4 3"':''}>${d}</g>`;
+  }).join('');
+}
+
 /* ---------- drawing (screen coords via T={k,ox,oy}) ---------- */
 function shapeSVG(s,T,o){
   const g=geom(s),m=measures(s,g),fs=o.fs,col=esc(s.color||PALETTE[0]);
@@ -245,10 +270,11 @@ function shapeSVG(s,T,o){
       `<polyline points="${pl}" fill="none" stroke="${col}" stroke-width="${s.kind==='line'?2.5:3}" stroke-linejoin="round"${s.kind==='line'?' stroke-dasharray="7 4"':''}/>`+
       tick(P[0],P[1])+tick(P[n-1],P[n-2])+`</g>`;
   }
+  body+=openSVG(s,g,T,o.exp);
   // side lengths
   const sideLabels=s.labels!==false&&(o.exp||shows('sidelen'));
   if(sideLabels&&!g.circle&&s.kind!=='text'){
-    const n=g.closed?P.length:P.length-1,A=sarea(P);
+    const n=g.closed?P.length:P.length-1,A=sarea(P),ops=opens(s,g).filter(q=>!(o.exp&&q.flags&GUESS));
     for(let i=0;i<n;i++){
       const a=P[i],b=P[(i+1)%P.length],dx=b[0]-a[0],dy=b[1]-a[1],sl=Math.hypot(dx,dy);
       if(sl<(o.exp?8:fs*2.6)||(tight&&s.kind==='rect')) continue;
@@ -256,9 +282,14 @@ function shapeSVG(s,T,o){
       let nx=dy/sl,ny=-dx/sl; // outward if A>0
       if(g.closed){ if(A<0){nx=-nx;ny=-ny;} nx=-nx;ny=-ny; } // closed: place inside the shape
       else if(ny>0||(Math.abs(ny)<1e-6&&nx>0)){nx=-nx;ny=-ny;}
-      const off=fs*.75+5,x=(a[0]+b[0])/2+nx*off,y=(a[1]+b[1])/2+ny*off;
+      let mid=.5; const txt=fL(L),half=textW(txt,fs)/2+4,on=ops.filter(q=>q.wall===i).map(q=>[q.from*T.k,(q.from+q.w)*T.k]).sort((p,q)=>p[0]-q[0]);
+      if(on.some(([p,q])=>p<sl/2+half&&q>sl/2-half)){ // a door is in the way: write the length on the longest clear stretch
+        let from=0,best=[0,0]; [...on,[sl,sl]].forEach(([p,q])=>{if(p-from>best[1]-best[0])best=[from,p];from=Math.max(from,q);});
+        if(best[1]-best[0]>half*2) mid=(best[0]+best[1])/2/sl;
+      }
+      const off=fs*.75+5,x=a[0]+dx*mid+nx*off,y=a[1]+dy*mid+ny*off;
       let ang=Math.atan2(dy,dx)*180/Math.PI; if(ang>90)ang-=180; if(ang<-90)ang+=180;
-      lab+=`<text class="el" x="${x.toFixed(1)}" y="${y.toFixed(1)}" transform="rotate(${ang.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})" font-size="${fs}" text-anchor="middle" dominant-baseline="central" stroke-width="4">${fL(L)}</text>`;
+      lab+=`<text class="el" x="${x.toFixed(1)}" y="${y.toFixed(1)}" transform="rotate(${ang.toFixed(2)} ${x.toFixed(1)} ${y.toFixed(1)})" font-size="${fs}" text-anchor="middle" dominant-baseline="central" stroke-width="4">${txt}</text>`;
     }
   }
   // centre label
@@ -293,6 +324,18 @@ function shapeSVG(s,T,o){
   }
   return {body,lab};
 }
+function outline(s,g,T){
+  if(g.circle) return `<circle class="sel" cx="${s.x*T.k+T.ox}" cy="${s.y*T.k+T.oy}" r="${g.circle*T.k+5}"/>`;
+  const pts=g.w.map(([x,y])=>(x*T.k+T.ox)+','+(y*T.k+T.oy)).join(' ');
+  return g.closed||s.kind==='text'?`<polygon class="sel" points="${pts}"/>`:`<polyline class="sel" points="${pts}"/>`;
+}
+function openGrips(s,g,T){ // what a finger or the mouse takes hold of, and while one is moved how far it is from the corners
+  return opens(s,g).map(o=>{ const {a,b,n,len}=openEnds(o,s,g,T),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],on=act&&act.type==='op'&&act.moved&&act.i===o.i&&act.n===o.n;
+    let x=`<g data-opn="${o.i},${o.n}"><path d="M${a.join(' ')}L${b.join(' ')}" stroke="transparent" stroke-width="28"/><circle class="opg" cx="${m[0]}" cy="${m[1]}" r="${len>16?5:3}"/></g>`;
+    if(on&&!g.circle){ const p=g.w[o.wall],q=g.w[(o.wall+1)%g.w.length],L=dist(p,q);
+      [[0,o.from],[o.from+o.w,L]].forEach(([u,v])=>{ if(v-u<.01) return; const c=(u+v)/2/L,at=k=>[(p[0]+(q[0]-p[0])*c)*T.k+T.ox-n[0]*k,(p[1]+(q[1]-p[1])*c)*T.k+T.oy-n[1]*k],seen=([x,y])=>x>18&&x<W-18&&y>10&&y<H-10,[X,Y]=seen(at(18))?at(18):at(-18); x+=`<text class="opd" x="${X}" y="${Y}" text-anchor="middle" dominant-baseline="central" stroke-width="4">${fL(v-u)}</text>`; }); }
+    return x; }).join('');
+}
 function selSVG(s,T){
   const g=geom(s),P=g.w.map(([x,y])=>[x*T.k+T.ox,y*T.k+T.oy]),C=[s.x*T.k+T.ox,s.y*T.k+T.oy];
   let o='';
@@ -303,6 +346,7 @@ function selSVG(s,T){
     if(a&&b) o+=`<line class="hl" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`;
   }
   if(!g.circle&&s.kind!=='text') P.forEach(p=>o+=`<circle class="vdot" cx="${p[0]}" cy="${p[1]}" r="4"/>`);
+  if(s.op&&!s.lock) o+=openGrips(s,g,T);
   if(!g.circle){
     const r=s.rot*Math.PI/180,ux=Math.sin(r),uy=-Math.cos(r),d0=g.hh*T.k,d1=d0+34;
     const hx=C[0]+ux*d1,hy=C[1]+uy*d1;
@@ -329,6 +373,9 @@ const isOpen=s=>s.kind==='line'||NOTE(s.kind)||(s.kind==='free'&&!!s.p.open);
 let undoS=[],redoS=[],lastJSON='';
 const svg=$('#board'),sheet=$('#sheet'),mainEl=$('#main');
 const cur=()=>sk.shapes.find(s=>s.id===sel)||null;
+// Several shapes at once: `multi` holds their ids while `sel` is empty; `picking` is the touch mode in which every tap adds or removes one.
+let multi=[],picking=false;
+const chosen=()=>multi.length?sk.shapes.filter(s=>multi.includes(s.id)):cur()?[cur()]:[];
 const isMobile=()=>!matchMedia('(min-width:900px)').matches;
 
 function sampleSketch(){
@@ -375,6 +422,31 @@ function storeBiz(b){ biz=cleanBiz(b,BIZ_DEF); try{localStorage.setItem(BIZ_K,JS
 const bizItem=()=>{const {updated,...data}=biz; return {id:SETTINGS_ID,kind:'settings',updated,data};};
 function saveBiz(){ storeBiz({...biz,updated:Date.now()}); if(owner.get()) cloud.push(bizItem()); }
 const isProj=x=>!!x&&x.kind==='project';
+/* ---------- photos of project documents ---------- */
+// The document holds an id, the picture itself is in IndexedDB. Photos not yet in Drive are in `pending` as k:'p', and
+// those to take off Drive as k:'x'.
+const photos={cache:new Map(),
+  async get(id){
+    if(this.cache.has(id)) return this.cache.get(id);
+    const e=await photoDb.get(id).catch(()=>null),d=cleanPhoto(e&&e.data);
+    if(d){ this.cache.set(id,d); if(this.cache.size>40) this.cache.delete(this.cache.keys().next().value); } return d;
+  },
+  async put(id,data,fromDrive){
+    if(!cleanPhoto(data)) return false;
+    await photoDb.put(id,data); if(owner.get()&&!fromDrive) pending.mark(id,{k:'p'});
+    if(folder.on()) folder.putPhoto(id,data).catch(()=>folder.fail()); return true;
+  },
+  async drop(ids){ // only those no document shows any more, also not one in the trash
+    const used=photoIds(Object.values(local.all()));
+    for(const id of ids){ if(used.has(id)) continue; this.cache.delete(id); await photoDb.del(id); if(owner.get()) pending.mark(id,{k:'x'}); if(folder.on()) await folder.dropPhoto(id).catch(()=>{}); }
+  },
+  async tidy(){ // photos whose block was deleted; a day's grace, since a new one is stored just before its document
+    const used=photoIds(Object.values(local.all())),old=[];
+    for(const id of await photoDb.keys()) if(!used.has(id)){ const e=await photoDb.get(id); if(e&&Date.now()-e.at>86400e3) old.push(id); }
+    await this.drop(old);
+  },
+  async all(recs){ const o={}; for(const id of photoIds(recs)){ const d=await this.get(id); if(d) o[id]=d; } return o; }
+};
 /* ---------- auto-save folder (desktop app) ---------- */
 // Every sketch is mirrored to <folder>/<name> (<id>).sirtuti.json on each change. Picking a folder that
 // Google Drive / OneDrive / Dropbox syncs gives a cloud backup. Files changed or added there are pulled in.
@@ -399,6 +471,9 @@ const folder={
     m[s.id]=n; this.setMap(m); this.warned=false;
     const cur=local.all()[s.id]; if(cur&&cur.updated===s.updated&&cur.inFolder!==at){cur.inFolder=at;local.put(cur);}
   },
+  photoName:id=>'photo-'+id+'.sirtuti.txt',
+  putPhoto(id,data){ return this.fs().writeTextFile(this.join(this.photoName(id)),data); },
+  dropPhoto(id){ return this.fs().remove(this.join(this.photoName(id))); },
   async remove(id){
     if(!this.on()) return; const m=this.map(),n=m[id]; if(!n) return;
     try{await this.fs().remove(this.join(n));}catch(e){}
@@ -408,7 +483,10 @@ const folder={
   async pull(){
     if(!this.on()) return 0;
     const fs=this.fs(),at=this.path,ents=await fs.readDir(at),m={},seen=new Set(); let n=0;
+    const have=new Set(await photoDb.keys().catch(()=>[]));
     for(const e of ents){
+      const ph=e.isFile&&/^photo-([\w-]+)\.sirtuti\.txt$/.exec(e.name);
+      if(ph){ if(!have.has(ph[1])){ try{ const d=cleanPhoto(await fs.readTextFile(this.join(e.name))); if(d) await photoDb.put(ph[1],d); }catch(err){} } continue; }
       if(!e.isFile||!/\.sirtuti\.json$/i.test(e.name)) continue;
       try{
         const d=JSON.parse(await fs.readTextFile(this.join(e.name))),s=cleanRecord(d&&d.sketch);
@@ -421,7 +499,7 @@ const folder={
     Object.values(local.all()).forEach(s=>{if(s.inFolder===at&&!s.deleted&&!seen.has(s.id)){local.del(s.id);n++;}});
     this.setMap(m); return n;
   },
-  async pushAll(){ for(const s of Object.values(local.all())) await this.write(s); },
+  async pushAll(){ const l=Object.values(local.all()); for(const s of l) await this.write(s); for(const [id,d] of Object.entries(await photos.all(l))) await this.putPhoto(id,d); },
   async choose(){
     try{
       const p=await window.__TAURI__.dialog.open({directory:true,multiple:false,recursive:true,title:tt("בחירת תיקייה לשמירה אוטומטית")});
@@ -510,7 +588,8 @@ const store={remote:null,
   // move to the trash or back; a delete syncs like any other edit and can be undone for TRASH_DAYS days
   async trash(id,on){ const x=local.all()[id]; if(!x) return; if(on) x.deleted=Date.now(); else delete x.deleted; x.updated=Date.now(); await this.save(x); },
   async remove(id){
-    local.del(id); if(folder.on()) folder.remove(id);
+    const gone=photoIds([local.all()[id]||{}]); local.del(id); if(folder.on()) folder.remove(id);
+    if(gone.size) photos.drop(gone).catch(()=>{});
     if(owner.get()) cloud.drop(id);
     const r=this.remote; if(!r) return;
     await r.remove(id);
@@ -570,6 +649,7 @@ const cloud={d:null,user:null,failed:false,lastSync:0,syncing:null,gen:0,busy:fa
     if(!u){ if(was){ syncSt=''; if(!sk.example) setStatus(savedText()); if(owner.get()) this.d.preload(); } return; }
     // Data that belongs to a different Google account is discarded, never merged into this one.
     if(owner.get()&&owner.get()!==u.uid) await this.wipe();
+    if(!owner.get()) for(const id of await photoDb.keys().catch(()=>[])) pending.mark(id,{k:'p'});   // photos added before signing in
     owner.set(u.uid);
     await this.sync(true).catch(()=>{});
     if(!sk.example) setStatus(savedText());
@@ -597,7 +677,7 @@ const cloud={d:null,user:null,failed:false,lastSync:0,syncing:null,gen:0,busy:fa
       clearTimeout(saveT); saveT=null; clearTimeout(docSaveT); docSaveT=null;
       for(let i=0;i<40&&saving;i++) await new Promise(r=>setTimeout(r,50));
       doc=null; docv.hidden=true; setView(''); docReturn=null; $('#backDoc').hidden=true;
-      const o=local.read(); o.sketches={}; local.write(o); pending.write({}); seen.clear(); pulled.clear();
+      const o=local.read(); o.sketches={}; local.write(o); pending.write({}); seen.clear(); pulled.clear(); photos.cache.clear(); await photoDb.clear().catch(()=>{});
       try{localStorage.removeItem(BIZ_K);}catch(e){} biz=readBiz(); if(assistant) assistant.reset();
       openSketch(sampleSketch());
     }finally{ this.busy=false; }
@@ -641,12 +721,28 @@ const cloud={d:null,user:null,failed:false,lastSync:0,syncing:null,gen:0,busy:fa
         Object.keys(P).forEach(id=>{ if(P[id].k==='d') jobs.push(this.drop(id)); });
         if(biz.updated&&(!settings||(settings.updated||0)<biz.updated||P[SETTINGS_ID])) jobs.push(this.push(bizItem()));
         await Promise.all(jobs);
-        this.lastSync=Date.now(); setSync(Object.keys(pending.read()).length?'err':'ok');
         if(changed) afterRemoteSync();
+        if(await this.photos(gen)) showPhotos();
+        if(gen!==this.gen||this.busy) return;
+        this.lastSync=Date.now(); setSync(Object.keys(pending.read()).length?'err':'ok');
       }catch(e){ if(this.user) this.failed1(); throw e; }
       finally{ this.syncing=null; }
     })();
     return this.syncing;
+  },
+  // Send new photos, fetch those other devices added, and take deleted ones off Drive. Drive is asked only when there is something to do.
+  async photos(gen){
+    const stale=()=>gen!==this.gen||this.busy; if(!this.tidied) await photos.tidy().catch(()=>{});
+    const P=pending.read(),of=k=>Object.keys(P).filter(id=>P[id].k===k),used=photoIds(Object.values(local.all()));
+    let have; try{ have=new Set(await photoDb.keys()); }catch(e){ return false; }
+    const want=[...used].filter(id=>!have.has(id)); let got=false;
+    if(!want.length&&!of('p').length&&!of('x').length&&(this.tidied||!have.size)) return false;
+    const there=await this.d.listPhotos(); if(stale()) return false;
+    for(const id of of('p')){ const e=await photoDb.get(id),d=cleanPhoto(e&&e.data); if(d&&!there.has(id)) await this.d.putPhoto(id,d); if(stale()) return false; pending.landed(id,{k:'p'}); }
+    for(const id of want){ const f=there.get(id); if(!f) continue; const d=cleanPhoto(await this.d.getPhoto(f[0].file)); if(stale()) return false; if(d){ await photos.put(id,d,true); got=true; } }
+    const old=Date.now()-TRASH_DAYS*86400e3;
+    for(const [id,f] of there){ const x=P[id]&&P[id].k==='x'; if(used.has(id)||!(x||f.every(y=>y.modified&&y.modified<old))) continue; for(const y of f) await this.d.removePhoto(y.file); if(stale()) return got; }
+    of('x').forEach(id=>pending.landed(id,{k:'x'})); this.tidied=true; return got;
   },
   async signIn(){
     const d=await this.load(); if(!d){toast(tt("אין חיבור ל-Google כרגע"));return;}
@@ -660,7 +756,7 @@ const cloud={d:null,user:null,failed:false,lastSync:0,syncing:null,gen:0,busy:fa
   // The device forgets the account and its data (it stays in the user's Drive); the next account starts clean.
   // Edits still waiting for Drive are uploaded first (the dialog warns when that may not be possible).
   async leave(){
-    try{ await flushSketch(); if(doc&&docSaveT) await saveDocNow(); await this.d.flushed(); await new Promise(r=>setTimeout(r,0)); }catch(e){}
+    try{ await flushSketch(); if(doc&&docSaveT) await saveDocNow(); await this.d.flushed(); await new Promise(r=>setTimeout(r,0)); if(Object.values(pending.read()).some(p=>p.k==='p')) await this.sync(true); }catch(e){}
     await this.d.signOut(); await this.forget();
   },
   async forget(){
@@ -749,12 +845,13 @@ function redo(){ if(!redoS.length) return; undoS.push(lastJSON); lastJSON=redoS.
 function afterHist(){ if(!cur()) sel=null; scheduleSave(); updHist(); openPanel(); render(); }
 
 /* ---------- render ---------- */
+const boxSVG=()=>act&&act.type==='box'&&act.moved?`<rect class="mbox" x="${Math.min(act.sx,act.x)}" y="${Math.min(act.sy,act.y)}" width="${Math.abs(act.x-act.sx)}" height="${Math.abs(act.y-act.sy)}"/>`:'';
 function render(){
   const r=svg.getBoundingClientRect(); W=r.width; H=r.height;
   let bodies='',labs='';
   sk.shapes.forEach(s=>{const o=shapeSVG(s,view,{fs:labelPx()});bodies+=o.body;labs+=o.lab;});
   const s=cur();
-  svg.innerHTML=(shows('grid')?gridSVG(view,W,H):'')+bodies+labs+(s?selSVG(s,view):'')+drawOverlay();
+  svg.innerHTML=(shows('grid')?gridSVG(view,W,H):'')+bodies+labs+(s?selSVG(s,view):'')+(multi.length?chosen().map(x=>outline(x,geom(x),view)).join(''):'')+boxSVG()+drawOverlay();
   let tot=0; sk.shapes.forEach(x=>{if(x.include!==false&&!isOpen(x)){tot+=measures(x,geom(x)).area;}});
   $('#totalA').textContent=fA(tot);
   $('#empty').hidden=sk.shapes.length>0;
@@ -776,7 +873,31 @@ function fit(){
 function fieldHTML(f,label,v,unit,txt){
   return `<label class="fld"><span>${label}</span><span class="inp"><input id="f-${f}" data-f="${f}" inputmode="${txt?'text':'decimal'}" dir="ltr" value="${esc(v)}">${unit?`<em>${unit}</em>`:''}</span></label>`;
 }
+function groupPanel(){
+  multi=chosen().map(s=>s.id); if(!picking&&multi.length<2){ select(multi[0]||null); return; }
+  const list=chosen(),n=list.length,area=list.filter(s=>!isOpen(s)).reduce((t,s)=>t+measures(s,geom(s)).area,0),locked=n>0&&list.every(s=>s.lock),all=n<sk.shapes.length?`<button class="chip" data-g="all">${tt("בחירת הכול")}</button>`:'';
+  sheet.hidden=false; mainEl.classList.add('has-panel'); $('#addGroup').hidden=isMobile();
+  sheet.innerHTML=`<div class="grab"></div><div class="shead"><b class="gn">${n?tt("צורות שנבחרו:")+' '+n+(area?` <small>${fAU(area)}</small>`:''):tt("בחירת כמה צורות")}</b><button class="ib" data-g="close" aria-label="${esc(tt("סגירה"))}">${ic('x')}</button></div>
+    ${n&&isMobile()?'':`<div class="hint">${picking?tt("נגיעה בצורה מוסיפה או מורידה אותה. גרירה על הרקע מסמנת אזור."):tt("Shift ולחיצה מוסיפים או מורידים צורה. גרירה של אחת מהן מזיזה את כולן.")}</div>`}
+    ${n?`<div class="row">${PALETTE.map(c=>`<button class="sw" data-gc="${c}" style="background:${c}" aria-label="${esc(tt("צבע"))}"></button>`).join('')}</div>
+    <div class="row"><button class="chip" data-g="dup">${ic('copy')} ${tt("שכפול")}</button><button class="chip" data-g="lock">${ic('lock')} ${locked?tt("שחרור נעילה"):tt("נעילה במקום")}</button><button class="chip danger" data-g="del">${ic('trash')} ${tt("מחיקה")}</button>${all}</div>`:`<div class="row">${all}</div>`}`;
+}
+function groupAct(b){
+  const list=chosen();
+  if(b.dataset.gc){ list.forEach(s=>s.color=b.dataset.gc); render(); commit(); return; }
+  switch(b.dataset.g){
+    case 'close': select(null); return;
+    case 'all': selectMany(sk.shapes.map(s=>s.id)); return;
+    case 'dup': addCopies(list); return;
+    case 'lock': { const on=!list.every(s=>s.lock); list.forEach(s=>{if(on)s.lock=true;else delete s.lock;}); commit(); openPanel(); return; }
+    case 'del': removeSel();
+  }
+}
+function selectMany(ids){ if(ids.length<2&&!picking){ select(ids[0]||null); return; } sel=null; multi=ids; openPanel(); render(); }
+function setPicking(on){ picking=on; $('#pickBtn').classList.toggle('on',on); $('#pickBtn').setAttribute('aria-pressed',on); }
+$('#pickBtn').onclick=()=>{ if(picking||multi.length){ select(null); return; } if(draw) endDraw(); const ids=sel?[sel]:[]; setPicking(true); selectMany(ids); if(isMobile()){ fit(); render(); } };
 function openPanel(){
+  if(picking||multi.length){ focusSide=null; groupPanel(); return; }
   const s=cur();
   focusSide=null;
   if(!s){ if(!sheet.hidden){sheet.hidden=true;mainEl.classList.remove('has-panel');} $('#addGroup').hidden=!!draw; return; }
@@ -821,6 +942,7 @@ function wallsHTML(s){
     <label class="fld"><span>${tt("גובה קירות")}</span><span class="inp"><input id="f-ht" inputmode="${im}" dir="ltr" value="${s.ht?esc(dispLen(s.ht)):''}" placeholder="${IMP?`8' 0&quot;`:'2.70'}">${u}</span></label>
     ${(s.op||[]).length?`<div class="opn hint"><span></span><span>${tt("רוחב")}</span><span>${tt("גובה")}</span><span>${tt("כמות")}</span><span></span></div>`:''}
     ${(s.op||[]).map((o,i)=>`<div class="opn"><b>${o.t==='win'?tt("חלון"):tt("דלת")}</b>${['w','h','q'].map(k=>`<span class="inp"><input data-op="${i}" data-k="${k}" id="op-${k}${i}" inputmode="${k==='q'?'numeric':im}" dir="ltr" value="${esc(k==='q'?o.q:dispLen(o[k]))}" aria-label="${esc(k==='w'?tt("רוחב"):k==='h'?tt("גובה"):tt("כמות"))}"></span>`).join('')}<button class="x" data-act="opdel" data-i="${i}" aria-label="${esc(tt("מחיקה"))}">${ic('x')}</button></div>`).join('')}
+    ${(s.op||[]).length&&!geom(s).err?`<div class="hint">${tt("גוררים כל דלת וחלון למקום על הקיר. נגיעה בדלת הופכת את כיוון הפתיחה. מה שעוד לא הוזז מופיע בקו מקווקו ולא נכנס לייצוא.")}</div>`:''}
     <div class="row"><button class="chip" data-act="opdoor">${ic('plus')} ${tt("דלת")}</button><button class="chip" data-act="opwin">${ic('plus')} ${tt("חלון")}</button>${s.ht?`<button class="chip" data-act="htall">${tt("אותו גובה לכל החדרים")}</button>`:''}</div></details>`;
 }
 function updInfo(){
@@ -865,7 +987,7 @@ sheet.addEventListener('change',e=>{
   commit();
 });
 sheet.addEventListener('click',e=>{
-  const b=e.target.closest('button'); if(!b) return; const s=cur(); if(!s) return;
+  const b=e.target.closest('button'); if(!b) return; if(b.dataset.g||b.dataset.gc){ groupAct(b); return; } const s=cur(); if(!s) return;
   if(b.dataset.color){ s.color=b.dataset.color; sheet.querySelectorAll('.sw').forEach(x=>x.classList.toggle('on',x===b)); render(); commit(); return; }
   const a=b.dataset.act; if(!a) return;
   if(a!=='del'){const d=sheet.querySelector('[data-act="del"].armed'); if(d){d.classList.remove('armed');d.innerHTML=ic('trash')+tt(" מחיקה");}}
@@ -876,7 +998,7 @@ sheet.addEventListener('click',e=>{
     case 'ts-': case 'ts+': s.p.size=Math.max(0.05,Math.min(8,Math.round(s.p.size*(a==='ts+'?1.2:1/1.2)*1000)/1000)); break;
     case 'sym': s.p.o=Math.round((s.p.a-s.p.b)/2*1000)/1000; $('#f-o').value=dispLen(s.p.o); break;
     case 'segadd': s.p.segs.push({len:niceDef(2),ang:90}); render(); commit(); openPanel(); return;
-    case 'segdel': if(s.p.segs.length>(s.p.open?1:2)){s.p.segs.splice(+b.dataset.i,1);} render(); commit(); openPanel(); return;
+    case 'segdel': if(s.p.segs.length>(s.p.open?1:2)){s.p.segs.splice(+b.dataset.i,1);(s.op||[]).forEach(o=>{if(o.at) o.at=o.at.map(a=>!a||a[0]===+b.dataset.i?null:a[0]>+b.dataset.i?[a[0]-1,a[1],a[2]]:a);});} render(); commit(); openPanel(); return;
     case 'opdoor': case 'opwin': (s.op=s.op||[]).push(a==='opdoor'?{t:'door',w:0.8,h:2.05,q:1}:{t:'win',w:1.2,h:1.1,q:1}); if(!s.ht) s.ht=IMP?8*FT:2.7; render(); commit(); openPanel(); return;
     case 'opdel': s.op.splice(+b.dataset.i,1); if(!s.op.length) delete s.op; render(); commit(); openPanel(); return;
     case 'htall': sk.shapes.forEach(x=>{if(!isOpen(x)) x.ht=s.ht;}); commit(); toast(tt("גובה הקירות עודכן בכל החדרים")); return;
@@ -890,8 +1012,11 @@ sheet.addEventListener('click',e=>{
 });
 sheet.addEventListener('focusin',e=>{const t=e.target; if(t.dataset&&t.dataset.seg!=null){focusSide=+t.dataset.seg;render();}});
 sheet.addEventListener('focusout',e=>{if(focusSide!=null){focusSide=null;render();}});
-function removeSel(){ const s=cur(); if(!s) return; sk.shapes=sk.shapes.filter(x=>x!==s); sel=null; commit(); openPanel(); render(); const j=lastJSON; toast(tt("הצורה נמחקה"),{label:tt("ביטול"),run:()=>{ if(lastJSON===j) undo(); }}); }
-function select(id){ sel=id; openPanel(); render(); }
+function removeSel(){ const l=chosen(); if(!l.length) return; sk.shapes=sk.shapes.filter(x=>!l.includes(x)); commit(); select(null); const j=lastJSON; toast(l.length>1?tt("הצורות נמחקו"):tt("הצורה נמחקה"),{label:tt("ביטול"),run:()=>{ if(lastJSON===j) undo(); }}); }
+function select(id){ sel=id; multi=[]; if(picking) setPicking(false); openPanel(); render(); }
+function addCopies(list){
+  const c=list.map(s=>{const x=clone(s); x.id=uid(); delete x.lock; x.x+=0.5; x.y+=0.5; return x;}); sk.shapes.push(...c); commit(); selectMany(c.map(x=>x.id)); return c;
+}
 
 /* ---------- hand drawing ---------- */
 const toW=p=>[(p.x-view.ox)/view.k,(p.y-view.oy)/view.k];
@@ -1067,23 +1192,29 @@ svg.addEventListener('pointerdown',e=>{
   const p=spt(e); ptrs.set(e.pointerId,p);
   if(ptrs.size===2){
     const [a,b]=[...ptrs.values()];
-    if(act&&act.moved&&(act.type==='drag'||act.type==='rot')) commit();
+    if(act&&act.moved&&['drag','rot','op'].includes(act.type)) commit();
     if(draw){draw.prev=null;draw.stroke=null;}
     act={type:'pinch',d0:Math.hypot(b.x-a.x,b.y-a.y)||1,m0:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},v0:{...view}};
     return;
   }
   if(ptrs.size>2) return;
   if(draw){drawDown(p);return;}
+  const on=e.target.closest&&e.target.closest('[data-opn]');
+  if(on&&cur()&&!cur().lock){ const s=cur(),g=geom(s),[i,n]=on.dataset.opn.split(',').map(Number),o=opens(s,g).find(x=>x.i===i&&x.n===n); if(o){ act={type:'op',s,i,n,sx:p.x,sy:p.y,grab:onWall(s,g,p,o.wall).d-o.from-o.w/2,moved:false}; return; } }
   const rt=e.target.closest&&e.target.closest('[data-rot]'),sh=e.target.closest&&e.target.closest('[data-id]');
   if(rt&&cur()&&!cur().lock){ act={type:'rot',moved:false}; }
   else if(sh){
     const s=sk.shapes.find(x=>x.id===sh.dataset.id); if(!s) return;
-    if(sel!==s.id) select(s.id);
-    const rel=snapPts(s).map(([x,y])=>[x-s.x,y-s.y]);
-    const others=[]; sk.shapes.forEach(o=>{if(o!==s) snapPts(o).forEach(q=>others.push(q));});
-    if(s.lock){ act={type:'pan',sx:p.x,sy:p.y,ox:view.ox,oy:view.oy,moved:true}; return; }
-    act={type:'drag',s,sx:p.x,sy:p.y,x0:s.x,y0:s.y,rel,others,moved:false};
-  }else act={type:'pan',sx:p.x,sy:p.y,ox:view.ox,oy:view.oy,moved:false};
+    const had=multi.includes(s.id),add=picking||e.shiftKey||e.ctrlKey||e.metaKey; let tap='';
+    if(add){ if(had) tap='drop'; else selectMany([...chosen().map(x=>x.id),s.id]); }
+    else if(had) tap='only'; else if(sel!==s.id) select(s.id);
+    const moving=(multi.length?chosen():[s]).filter(o=>!o.lock);
+    const rel=moving.flatMap(o=>snapPts(o)).map(([x,y])=>[x-s.x,y-s.y]);
+    const others=[]; sk.shapes.forEach(o=>{if(!moving.includes(o)) snapPts(o).forEach(q=>others.push(q));});
+    if(s.lock&&!tap&&!add){ act={type:'pan',sx:p.x,sy:p.y,ox:view.ox,oy:view.oy,moved:true}; return; }
+    act={type:'drag',s,tap,still:s.lock,items:moving.map(o=>[o,o.x,o.y]),sx:p.x,sy:p.y,x0:s.x,y0:s.y,rel,others,moved:false};
+  }else if(picking||e.shiftKey) act={type:'box',sx:p.x,sy:p.y,x:p.x,y:p.y,moved:false};
+  else act={type:'pan',sx:p.x,sy:p.y,ox:view.ox,oy:view.oy,moved:false};
 });
 svg.addEventListener('pointermove',e=>{
   if(!ptrs.has(e.pointerId)) return; const p=spt(e); ptrs.set(e.pointerId,p);
@@ -1099,14 +1230,18 @@ svg.addEventListener('pointermove',e=>{
     if(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<5) return; act.moved=true;
     view.ox=act.ox+p.x-act.sx; view.oy=act.oy+p.y-act.sy; render();
   }else if(act.type==='drag'){
-    if(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<3) return; act.moved=true;
+    if(act.still||(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<3)) return; act.moved=true;
     let nx=act.x0+(p.x-act.sx)/view.k, ny=act.y0+(p.y-act.sy)/view.k;
     if(magnet){
       const thr=11/view.k; let bx=thr,by=thr,ax=0,ay=0;
       act.rel.forEach(([rx,ry])=>{const vx=nx+rx,vy=ny+ry; act.others.forEach(([qx,qy])=>{const dx=qx-vx,dy=qy-vy; if(Math.abs(dx)<Math.abs(bx)){bx=dx;ax=dx;} if(Math.abs(dy)<Math.abs(by)){by=dy;ay=dy;}});});
       nx+=ax; ny+=ay;
     }
-    act.s.x=Math.round(nx*1000)/1000; act.s.y=Math.round(ny*1000)/1000; render();
+    act.items.forEach(([o,x,y])=>{ o.x=Math.round((x+nx-act.x0)*1000)/1000; o.y=Math.round((y+ny-act.y0)*1000)/1000; }); render();
+  }else if(act.type==='box'){
+    if(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<5) return; act.moved=true; act.x=p.x; act.y=p.y; render();
+  }else if(act.type==='op'){
+    if(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<4) return; act.moved=true; moveOpening(act,p); render();
   }else if(act.type==='rot'){
     const s=cur(); if(!s) return; act.moved=true;
     const cx=s.x*view.k+view.ox,cy=s.y*view.k+view.oy;
@@ -1115,6 +1250,30 @@ svg.addEventListener('pointermove',e=>{
     s.rot=normRot(a); const f=$('#f-rot'); if(f) f.value=s.rot; render();
   }
 });
+// Nearest point of a room's walls to a point on screen (or of one wall): {wall, d: metres along it, L, off: how far away}
+function onWall(s,g,p,only){
+  const [x,y]=toW(p),Ls=sideLens(g); let best=null;
+  if(g.circle){ const a=Math.atan2(y-s.y,x-s.x); return {wall:0,d:((a+2*Math.PI)%(2*Math.PI))*g.circle,L:Ls[0]}; }
+  Ls.forEach((L,i)=>{ if(L<1e-6||(only!=null&&only!==i)) return; const a=g.w[i],b=g.w[(i+1)%g.w.length],off=segDist([x,y],a,b);
+    if(!best||off<best.off-1e-9) best={wall:i,L,off,d:((x-a[0])*(b[0]-a[0])+(y-a[1])*(b[1]-a[1]))/L}; });
+  return best;
+}
+// Give every door and window of a room a stored place, so that moving one does not make the others jump.
+function freeze(s){
+  const g=geom(s),Ls=sideLens(g); s.op.forEach(o=>{ o.at=o.at||[]; });
+  opens(s,g).forEach(o=>{ const at=s.op[o.i].at; for(let k=at.length;k<o.n;k++) at[k]=null; if(!at[o.n]||!(Ls[at[o.n][0]]>1e-6)) at[o.n]=[o.wall,(o.from+o.w/2)/Ls[o.wall],o.flags]; });
+}
+function moveOpening(a,p){
+  const {s,i,n}=a; freeze(s); const o=s.op[i]; if(!o.at[n]) return;
+  const g=geom(s),t=onWall(s,g,p),w=Math.min(o.w,t.L); let from=Math.max(0,Math.min(t.L-w,t.d-a.grab-w/2));
+  if(magnet){ const thr=8/view.k; if(t.L-w-from<thr) from=t.L-w; else if(Math.abs(from-(t.L-w)/2)<thr) from=(t.L-w)/2; else from=Math.min(t.L-w,snapLen(from)); }
+  o.at[n]=[t.wall,Math.round((from+w/2)/t.L*1e5)/1e5,o.at[n][2]&3];
+}
+function pickBox(b){
+  const x0=Math.min(b.sx,b.x),x1=Math.max(b.sx,b.x),y0=Math.min(b.sy,b.y),y1=Math.max(b.sy,b.y);
+  const hit=sk.shapes.filter(s=>{ const g=geom(s),P=g.w.map(([x,y])=>[x*view.k+view.ox,y*view.k+view.oy]),X=P.map(q=>q[0]),Y=P.map(q=>q[1]); return Math.max(...X)>=x0&&Math.min(...X)<=x1&&Math.max(...Y)>=y0&&Math.min(...Y)<=y1; });
+  selectMany([...new Set([...chosen(),...hit].map(s=>s.id))]);
+}
 function endPtr(e){
   if(!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId);
   if(!act) return;
@@ -1123,9 +1282,13 @@ function endPtr(e){
   if(act.type==='drawing'){ act=null; if(!draw) return;
     if(e.type==='pointerup') drawUp(spt(e)); else {draw.prev=null;draw.stroke=null;render();}
     return; }
-  if((act.type==='drag'||act.type==='rot')&&act.moved) commit();
-  if(act.type==='pan'&&!act.moved&&e.type==='pointerup'&&sel) select(null);
-  act=null;
+  const done=act; act=null;
+  if(['drag','rot','op'].includes(done.type)&&done.moved){ commit(); if(done.type==='op') render(); return; }
+  if(done.type==='box'){ if(e.type==='pointerup'&&done.moved) pickBox(done); else render(); return; }
+  if(done.moved||e.type!=='pointerup') return;
+  if(done.type==='pan'&&(sel||multi.length)) select(null);
+  if(done.tap==='only') select(done.s.id); else if(done.tap==='drop') selectMany(multi.filter(id=>id!==done.s.id));
+  if(done.type==='op'){ freeze(done.s); const o=done.s.op[done.i],a=o.at[done.n]; if(a){ a[2]=a[2]&GUESS||o.t==='win'?a[2]&3:(a[2]+1)&3; render(); commit(); } }
 }
 svg.addEventListener('pointerup',endPtr); svg.addEventListener('pointercancel',endPtr);
 svg.addEventListener('wheel',e=>{e.preventDefault();const p=spt(e);zoomAt(p,Math.exp(-e.deltaY*0.0016));},{passive:false});
@@ -1149,24 +1312,24 @@ document.addEventListener('keydown',e=>{
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!inField){e.preventDefault();e.shiftKey?redo():undo();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'&&!inField){e.preventDefault();redo();return;}
-  if(inField) return; const s=cur();
-  if(mod&&key==='v'&&clip){ e.preventDefault(); pasteShape(); return; }
+  if(inField) return; const list=chosen();
+  if(mod&&key==='v'&&clip){ e.preventDefault(); clip=addCopies(clip).map(clone); return; }
+  if(mod&&key==='a'&&sk.shapes.length){ e.preventDefault(); selectMany(sk.shapes.map(s=>s.id)); return; }
   if(!mod&&!e.altKey){
     if(e.key==='?'){ showKeys(); return; }
     if(key==='+'||key==='='){ zoomAt({x:W/2,y:H/2},1.3); return; } if(key==='-'){ zoomAt({x:W/2,y:H/2},1/1.3); return; } if(key==='0'){ fit(); render(); return; }
     if(e.code==='KeyN'){ e.preventDefault(); showPicker(); return; } if(e.code==='KeyD'){ e.preventDefault(); startDraw(); return; }
   }
   if(e.key==='Escape') select(null);
-  if(!s) return;
-  if(mod&&key==='c'&&!String(getSelection())){ clip=clone(s); toast(tt("הועתק. אפשר להדביק גם בסקיצה אחרת")); return; }
-  if(mod&&key==='d'){ e.preventDefault(); clip=clone(s); pasteShape(); return; }
+  if(!list.length) return;
+  if(mod&&key==='c'&&!String(getSelection())){ clip=clone(list); toast(tt("הועתק. אפשר להדביק גם בסקיצה אחרת")); return; }
+  if(mod&&key==='d'){ e.preventDefault(); clip=addCopies(list).map(clone); return; }
   if(e.key==='Delete'||e.key==='Backspace'){ e.preventDefault(); removeSel(); return; }
-  if(s.lock) return;
+  const free=list.filter(s=>!s.lock); if(!free.length) return;
   const st=e.shiftKey?0.5:0.05,mv={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[e.key];
-  if(mv){e.preventDefault();s.x=Math.round((s.x+mv[0])*1000)/1000;s.y=Math.round((s.y+mv[1])*1000)/1000;render();commit();}
+  if(mv){e.preventDefault();free.forEach(s=>{s.x=Math.round((s.x+mv[0])*1000)/1000;s.y=Math.round((s.y+mv[1])*1000)/1000;});render();commit();}
 });
 let clip=null;
-function pasteShape(){ const c=clone(clip); c.id=uid(); delete c.lock; c.x+=0.5; c.y+=0.5; clip=clone(c); sk.shapes.push(c); commit(); select(c.id); }
 new ResizeObserver(()=>render()).observe($('#wrap'));
 
 /* ---------- sketch name ---------- */
@@ -1280,7 +1443,7 @@ async function showProjects(){
   const list=(await store.list()).filter(isProj); if(modalEl.firstChild!==mine) return;
   modal(`${title}${listTabs('pj')}<div class="btnrow" style="margin:0 0 12px"><button class="primary" id="newProj">${tt("מסמך פרויקט חדש")}</button></div>
     ${list.length>3||listQ?listBar(false):''}<div class="sklist" id="rows"></div>
-    <div class="hint">${list.length?tt("מחיקת מסמך לא מוחקת את הסקיצות שבו."):tt("מסמך פרויקט הוא סיכום ביקור בסגנון פתקים: כותבים טקסט, משימות, ומוסיפים סקיצות באמצע. בסוף מייצאים ל-Word.")}</div>`);
+    <div class="hint">${list.length?tt("מחיקת מסמך לא מוחקת את הסקיצות שבו."):tt("מסמך פרויקט הוא סיכום ביקור בסגנון פתקים: כותבים טקסט, משימות, ומוסיפים תמונות וסקיצות באמצע. בסוף מייצאים ל-Word.")}</div>`);
   const draw=()=>{ const el=$('#rows');
     el.innerHTML=pickRows(list).map(p=>{const m=p.meta||{},n=(p.blocks||[]).filter(b=>b.t==='sk').length;
       return `<div class="sk${doc&&doc.id===p.id?' cur':''}"><button class="go" data-openp="${esc(p.id)}"><span class="meta"><b>${esc(p.name||tt("ללא שם"))}</b><small>${[m.client,m.address,fmtDate(m.date),n?n+' '+tt("סקיצות"):''].filter(Boolean).map(esc).join(' · ')}</small></span></button>
@@ -1306,7 +1469,7 @@ function copyOf(s){ // independent copy under a new name; the original is untouc
 function openSketch(s){
   if(assistant) assistant.reset();
   sk=s; baseOf.set(sk,sk.example?0:sk.updated||0);
-  sel=null; $('#skname').value=sk.name||''; sheet.hidden=true; mainEl.classList.remove('has-panel'); if(draw){draw=null;updDrawBar();} $('#addGroup').hidden=false;
+  sel=null; multi=[]; if(picking) setPicking(false); $('#skname').value=sk.name||''; sheet.hidden=true; mainEl.classList.remove('has-panel'); if(draw){draw=null;updDrawBar();} $('#addGroup').hidden=false;
   resetHist(); setStatus(sk.example?tt("דוגמה: תישמר אוטומטית אחרי השינוי הראשון"):savedText());
   requestAnimationFrame(()=>{fit();render();});
 }
@@ -1381,22 +1544,24 @@ async function saveFile(name,data,ext,label){
 async function backupOut(list){
   if(!list.length){toast(tt("אין סקיצות לגיבוי"));return;}
   const d=new Date(),ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-  const json=JSON.stringify({app:'sirtuti',format:1,exported:d.toISOString(),settings:biz.updated?biz:undefined,sketches:list.map(s=>({id:s.id,...plain(s)}))},null,1);
+  const pics=await photos.all(list),json=JSON.stringify({app:'sirtuti',format:1,exported:d.toISOString(),settings:biz.updated?biz:undefined,sketches:list.map(s=>({id:s.id,...plain(s)})),photos:Object.keys(pics).length?pics:undefined},null,1);
   try{ const r=await saveFile('sirtuti-backup-'+ds+'.json',json,'json',tt("גיבוי שרטוטי"));
     if(r==='saved') toast(tt("נשמר גיבוי של ")+list.length+tt(" סקיצות")); else if(r==='fallback') toast(tt("שמירת קבצים לא זמינה כאן")); }
   catch(e){ toast(tt("שמירת הגיבוי נכשלה")); }
 }
 async function backupIn(file){
-  if(file.size>30e6){ toast(tt("הקובץ גדול מדי")); return; }
+  if(file.size>200e6){ toast(tt("הקובץ גדול מדי")); return; }
   let data; try{ data=JSON.parse(await file.text()); }catch(e){ toast(tt("הקובץ לא נקרא: זה לא קובץ גיבוי של שרטוטי")); return; }
   const arr=Array.isArray(data&&data.sketches)?data.sketches:null;
   if(!arr){ toast(tt("הקובץ לא נקרא: זה לא קובץ גיבוי של שרטוטי")); return; }
   const have=local.all(); let n=0;
   try{
+    const pics=data.photos&&typeof data.photos==='object'?data.photos:{},own=new Set(await photoDb.keys().catch(()=>[]));
     for(const raw of arr){
       const s=cleanRecord(raw&&typeof raw==='object'&&!raw.id?{...raw,id:'s'+uid()}:raw); if(!s) continue;
       const cur=have[s.id]; if(cur&&!cur.deleted&&(cur.updated||0)>=(s.updated||0)) continue;
       delete s.deleted; if(cur&&cur.deleted) s.updated=Date.now();   // importing brings back a sketch that is in the trash
+      for(const id of photoIds([s])) if(!own.has(id)&&Object.hasOwn(pics,id)) await photos.put(id,pics[id]);
       await store.save(s); n++;
       if(s.id===sk.id) openSketch(clone(s));
     }
@@ -1437,7 +1602,7 @@ async function exportPng(){
 
 /* ---------- project documents ---------- */
 // A project is stored like a sketch (same store, sync, folder, backup) with kind:'project'.
-// blocks: {t:'h'|'p'|'todo'|'sk'|'areas', v?:text, done?:bool, id?:sketchId}
+// blocks: {t:'h'|'p'|'todo'|'sk'|'areas'|'quote'|'img', v?:text, done?:bool, id?:sketch or photo id, w?, h?}
 const docv=$('#docv'),dpage=$('#dpage');
 let doc=null,docSaveT=null,curBlk=-1,docReturn=null;
 const VIEW_K='sirtuti.view';
@@ -1476,6 +1641,7 @@ function blockHTML(b,i){
         `</tbody><tfoot><tr><td>${tt("סה״כ")}${a.groups.length>1?tt(" בפרויקט"):''}</td><td class="n">${fA(a.total)}</td></tr></tfoot></table></div>`
         :`<div class="hint">${tt("הטבלה תתמלא אוטומטית מהסקיצות שבמסמך.")}</div>`)+`</div>`; break; }
   }
+  if(b.t==='img') c=`<figure class="bimg"><img data-photo="${esc(b.id)}" width="${b.w}" height="${b.h}" alt="${esc(b.v||tt("תמונה"))}"><input class="bcap" id="b${i}" data-f="v" value="${esc(b.v)}" placeholder="${esc(tt("כיתוב לתמונה (לא חובה)"))}"></figure>`;
   if(b.t==='quote') c=`<div class="bareas"><div class="bat">${tt("הצעת מחיר")}</div>${quoteTableHTML(doc)}<button class="chip" data-quote="1">${ic('pen')} ${tt("עריכת הצעת המחיר")}</button></div>`;
   return `<div class="blk blk-${b.t}" data-i="${i}">${c}${ctl}</div>`;
 }
@@ -1490,10 +1656,25 @@ function renderDoc(focusI){
     <div class="addbar"><span>${tt("הוספה:")}</span>
       <button class="chip" data-add="h">${tt("כותרת")}</button><button class="chip" data-add="p">${tt("טקסט")}</button>
       <button class="chip" data-add="todo">${tt("משימה")}</button><button class="chip accent" data-add="sk">${ic('pen')} ${tt("סקיצה")}</button>
-      <button class="chip" data-add="areas">${tt("סיכום שטחים")}</button>${shows('quote')?`<button class="chip" data-add="quote">${tt("הצעת מחיר")}</button>`:''}</div>`;
-  dpage.querySelectorAll('textarea.bp').forEach(autoGrow);
+      <button class="chip" data-add="img">${ic('camera')} ${tt("תמונות")}</button><button class="chip" data-add="areas">${tt("סיכום שטחים")}</button>${shows('quote')?`<button class="chip" data-add="quote">${tt("הצעת מחיר")}</button>`:''}</div>`;
+  dpage.querySelectorAll('textarea.bp').forEach(autoGrow); showPhotos();
   if(focusI!=null){const f=$('#b'+focusI);if(f){f.focus();try{const L=f.value.length;f.setSelectionRange(L,L);}catch(e){}}}
 }
+async function showPhotos(){
+  for(const im of dpage.querySelectorAll('img[data-photo]:not([src])')){ const d=await photos.get(im.dataset.photo); im.closest('.bimg').classList.toggle('none',!d); if(d) im.src=d; else im.closest('.bimg').dataset.none=tt("התמונה עוד לא הגיעה למכשיר הזה"); }
+}
+async function addPhotos(files,after){
+  const list=[...files].filter(f=>/^image\//.test(f.type)||/\.(jpe?g|png|webp|heic)$/i.test(f.name)); if(!list.length||!doc) return;
+  const into=doc,add=[]; let bad=0; toast(tt("מוסיף תמונות…"));
+  for(const f of list){ try{ const {data,w,h}=await shrink(f),id='f'+uid(); if(!await photos.put(id,data)) throw 0; add.push({t:'img',id,w,h,v:''}); }catch(e){ bad++; } }
+  if(doc!==into) return;
+  if(add.length){ const i=after>=0&&after<doc.blocks.length?after+1:doc.blocks.length; doc.blocks.splice(i,0,...add); curBlk=i+add.length-1; scheduleDocSave(); renderDoc(); }
+  if(bad) toast(tt("חלק מהתמונות לא נוספו: הדפדפן לא מצליח לקרוא אותן או שאין מקום במכשיר")); else $('#toast').hidden=true;
+}
+function pickPhotos(after){ const f=document.createElement('input'); f.type='file'; f.accept='image/*'; f.multiple=true; f.id='phFile'; f.hidden=true; f.onchange=()=>{ addPhotos(f.files,after); f.remove(); }; $('#phFile')?.remove(); document.body.append(f); f.click(); }
+dpage.addEventListener('paste',e=>{ if(e.clipboardData&&e.clipboardData.files.length){ e.preventDefault(); addPhotos(e.clipboardData.files,curBlk); } });
+docv.addEventListener('dragover',e=>{ if(e.dataTransfer&&[...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+docv.addEventListener('drop',e=>{ if(e.dataTransfer&&e.dataTransfer.files.length){ e.preventDefault(); addPhotos(e.dataTransfer.files,curBlk); } });
 function autoGrow(t){t.style.height='auto';t.style.height=(t.scrollHeight+2)+'px';}
 function docStatus(t){$('#docStatus').textContent=t;}
 function scheduleDocSave(){ docStatus(tt("שומר…")); clearTimeout(docSaveT); docSaveT=setTimeout(saveDocNow,600); }
@@ -1555,6 +1736,7 @@ dpage.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;
   if(b.dataset.add){ const t=b.dataset.add;
     if(t==='sk') return pickSketchForDoc(curBlk);
+    if(t==='img') return pickPhotos(curBlk);
     insertBlock(t==='todo'?{t,v:'',done:false}:t==='areas'||t==='quote'?{t}:{t,v:''},curBlk); if(t==='quote'&&!doc.quote) openQuote(); return; }
   if(b.dataset.quote) return openQuote();
   if(b.dataset.edit) return editSketchFromDoc(b.dataset.edit);
@@ -1633,6 +1815,11 @@ async function exportWord(){
       out.push(P(R(s.name||tt("סקיצה"),{size:24,bold:true}),{before:200,after:60}));
       out.push(new Paragraph({children:[new ImageRun({type:'png',data:buf,transformation:{width:w,height:h}})],alignment:'center',spacing:{after:60}}));
       out.push(P(R(tt("סה״כ שטח: ")+fAU(skArea(s)),{color:'5D6774',size:20}),{after:200}));
+    }
+    else if(b.t==='img'){
+      const d=await photos.get(b.id); if(!d) continue; const k=Math.min(560/b.w,520/b.h);
+      out.push(new Paragraph({children:[new ImageRun({type:'jpg',data:photoBytes(d),transformation:{width:Math.round(b.w*k),height:Math.round(b.h*k)}})],alignment:'center',keepNext:!!b.v,spacing:{before:120,after:60}}));
+      if(b.v) out.push(new Paragraph({bidirectional:RTL,alignment:'center',children:[R(b.v,{color:'5D6774',size:20})],spacing:{after:200}}));
     }
     else if(b.t==='areas') out.push(...areasTable());
     else if(b.t==='quote'&&doc.quote) out.push(...quoteTable());
@@ -1863,10 +2050,10 @@ let wall3d=2.7;   // height used only for drawing rooms that have none; it never
 async function open3d(){
   const list=sk.shapes.filter(s=>s.kind!=='line'&&!NOTE(s.kind)&&!geom(s).err); if(!list.length){ toast(tt("קודם מוסיפים צורה ללוח")); return; }
   let m; try{ m=await import('./view3d.js'); }catch(e){ toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
-  const flat=list.some(s=>!s.ht),hasOp=list.some(s=>s.op&&s.op.length);
+  const flat=list.some(s=>!s.ht),hasOp=list.some(s=>opens(s,geom(s)).some(o=>o.flags&GUESS));
   modal(`<h2>${tt("תצוגת תלת־ממד")}${xBtn()}</h2>
     <div class="v3"><canvas id="v3gl"></canvas><canvas id="v3tx" tabindex="0" role="img" aria-label="${esc(tt("תצוגת תלת־ממד"))}"></canvas></div>
-    <div class="hint">${tt("גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.")}${hasOp?' '+tt("מיקום הדלתות והחלונות להמחשה בלבד."):''}</div>
+    <div class="hint">${tt("גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.")}${hasOp?' '+tt("דלתות וחלונות שלא הוזזו למקומם מופיעים במקום משוער."):''}</div>
     <div class="btnrow">${flat?`<label class="v3h">${tt("גובה קירות לתצוגה")} <input class="f" id="v3h" dir="ltr" value="${esc(dispLen(wall3d))}"></label>`:''}<button class="chip" id="v3top">${tt("מבט מלמעלה")}</button><button class="chip" id="v3home">${tt("איפוס")}</button><button class="primary" id="v3save">${tt("שמירת תמונה")}</button></div>`,true);
   const view=m.createView($('#v3gl'),$('#v3tx'),{rtl:RTL}); if(!view){ closeModal(); toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
   view3d=view;
@@ -1998,6 +2185,7 @@ async function docPdf(){
     else if(b.t==='sk'){ const s=skById(b.id); if(!s) continue; const ex=exportSVG(s,{header:false,table:false,foot:false,fs:28}); if(!ex) continue;
       P.y+=4; P.text(s.name||tt('סקיצה'),{size:12,weight:700,after:3}); await P.image(svgSrc(ex),ex.w,ex.h);
       P.text(tt('סה״כ שטח: ')+fAU(skArea(s)),{size:9.5,color:'#5D6774',after:8}); }
+    else if(b.t==='img'){ const d=await photos.get(b.id); if(!d) continue; P.y+=4; const k=1000/Math.max(b.w,b.h); await P.image(d,b.w*k,b.h*k); if(b.v) P.text(b.v,{size:9.5,color:'#5D6774',after:8}); }
     else if(b.t==='quote'&&doc.quote) quotePdfTable(P,doc);
     else if(b.t==='areas'){ const a=areasData(); P.y+=4; P.text(tt('סיכום שטחים'),{size:13,weight:700,after:4});
       if(!a.groups.length){ P.text(tt('אין עדיין סקיצות במסמך.'),{color:'#5D6774'}); continue; }
@@ -2032,9 +2220,9 @@ function tourSteps(){return [
  {i:'✏️',t:tt("שרטוט ידני"),b:`<ul><li>${tt("„שרטוט ידני\": נקודה אחר נקודה או ביד חופשית, והקווים מתיישרים אוטומטית.")}</li><li>${tt("סוגרים את הצורה בנקודת ההתחלה, או משאירים קו פתוח (קיר, גדר, צנרת).")}</li><li>${tt("אחר כך אפשר לתקן את אורך כל צלע ואת הזוויות בחלונית.")}</li></ul>`},
  {i:'💬',t:tt("טקסט וחצים"),b:`<p>${tt("ב„הוספת צורה\" ← „הערות על הסקיצה\" אפשר להוסיף טקסט חופשי (כמה שורות, בכל גודל וצבע) וחצים. גוררים, מסובבים ומשכפלים אותם כמו כל צורה. הם מופיעים בייצוא ולא נספרים בשטח.")}</p>`},
  {i:'∑',t:tt("שטחים וסה״כ"),b:`<ul><li>${tt("הלחצן למעלה מציג את סה״כ השטח. לחיצה עליו פותחת טבלה שאפשר להעתיק כטקסט.")}</li><li>${tt("לכל צורה אפשר להסתיר מידות, שטח או היקף, ולבחור אם היא נכללת בסה״כ.")}</li><li>${tt("ב„הגדרות\" בוחרים מטרי או רגל ואינץ׳. המידות נשמרות במדויק ורק התצוגה משתנה.")}</li></ul>`},
- {i:'₪',t:tt("הצעת מחיר ועוזר AI"),b:`<ul><li>${tt("„הצעת מחיר\": בוחרים עבודה ומחיר, והכמויות נלקחות מהסקיצה. מוסיפים הנחה ומע״מ ושולחים PDF ללקוח.")}</li><li>${tt("לצביעת קירות ממלאים גובה קירות, ואפשר להוריד דלתות וחלונות.")}</li><li>${tt("„עוזר AI\" משרטט לפי תיאור, הכתבה או צילום של סקיצה מהמחברת. צריך מפתח משלך של Anthropic.")}</li><li>${tt("לא צריך הכול? ב„הגדרות ותצוגה\" בוחרים מה להציג.")}</li></ul>`},
+ {i:'₪',t:tt("הצעת מחיר ועוזר AI"),b:`<ul><li>${tt("„הצעת מחיר\": בוחרים עבודה ומחיר, והכמויות נלקחות מהסקיצה. מוסיפים הנחה ומע״מ ושולחים PDF ללקוח.")}</li><li>${tt("לצביעת קירות ממלאים גובה קירות, ומוסיפים דלתות וחלונות: גוררים אותם למקום, והשטח שלהם יורד מהקיר.")}</li><li>${tt("„עוזר AI\" משרטט לפי תיאור, הכתבה או צילום של סקיצה מהמחברת. צריך מפתח משלך של Anthropic.")}</li><li>${tt("לא צריך הכול? ב„הגדרות ותצוגה\" בוחרים מה להציג.")}</li></ul>`},
  {i:'📁',t:tt("שמירה והסקיצות שלי"),b:`<ul><li>${tt("הכול נשמר אוטומטית. כל הסקיצות נמצאות ב„הסקיצות שלי\".")}</li><li>${tt("משם פותחים, מחפשים, משכפלים ומוחקים. מה שנמחק מחכה 30 יום בפח. גיבוי וייבוא נמצאים בתפריט.")}</li><li>${tt("אפשר להתחבר לחשבון Google כדי לסנכרן בין מכשירים, ובאפליקציה למחשב לשמור אוטומטית לתיקייה.")}</li></ul>`},
- {i:'📤',t:tt("ייצוא ומסמכי פרויקט"),b:`<ul><li>${tt("כפתור ההורדה: תמונה, PDF, או קובץ סקיצה שאפשר לפתוח ולערוך שוב. אפשר לבחור אם התאריך יופיע בכותרת.")}</li><li>${tt("„מסמכי פרויקט\" (בחלון „הסקיצות שלי\"): סיכום ביקור עם לקוח, כתובת, טקסט, משימות וסקיצות, וטבלת שטחים אוטומטית. מייצאים ל-Word או PDF.")}</li></ul>`}
+ {i:'📤',t:tt("ייצוא ומסמכי פרויקט"),b:`<ul><li>${tt("כפתור ההורדה: תמונה, PDF, או קובץ סקיצה שאפשר לפתוח ולערוך שוב. אפשר לבחור אם התאריך יופיע בכותרת.")}</li><li>${tt("„מסמכי פרויקט\" (בחלון „הסקיצות שלי\"): סיכום ביקור עם לקוח, כתובת, טקסט, משימות, תמונות מהשטח וסקיצות, וטבלת שטחים אוטומטית. מייצאים ל-Word או PDF.")}</li></ul>`}
 ];}
 function showTour(i=0){
   const st=tourSteps(),n=st.length,x=st[i],last=i===n-1;
@@ -2060,7 +2248,7 @@ $('#moreBtn').onclick=showMore;
 function pickBackup(){ const f=document.createElement('input'); f.type='file'; f.accept='.json,application/json'; f.id='bkFile'; f.hidden=true; f.onchange=()=>{ if(f.files[0]) backupIn(f.files[0]); f.remove(); }; $('#bkFile')?.remove(); document.body.append(f); f.click(); }
 function showKeys(){
   const C=/mac/i.test(navigator.platform||'')?'⌘':'Ctrl';
-  modal(`<h2>${tt("קיצורי מקלדת")}${xBtn()}</h2><table><tbody>${[['N',tt("הוספת צורה")],['D',tt("שרטוט ידני")],[C+' + Z',tt("ביטול")],[C+' + Y',tt("שחזור")],[C+' + C / V',tt("העתקה והדבקה, גם בין סקיצות")],[C+' + D',tt("שכפול")],['Delete',tt("מחיקת הצורה")],['← ↑ → ↓',tt("הזזה (עם Shift: צעד גדול)")],['+ / − / 0',tt("הגדלה, הקטנה, התאמה למסך")],['Esc',tt("סגירה")],['?',tt("המסך הזה")]].map(([k,t])=>`<tr><td><kbd dir="ltr">${k}</kbd></td><td>${t}</td></tr>`).join('')}</tbody></table>`);
+  modal(`<h2>${tt("קיצורי מקלדת")}${xBtn()}</h2><table><tbody>${[['N',tt("הוספת צורה")],['D',tt("שרטוט ידני")],[C+' + Z',tt("ביטול")],[C+' + Y',tt("שחזור")],[C+' + C / V',tt("העתקה והדבקה, גם בין סקיצות")],[C+' + D',tt("שכפול")],[C+' + A',tt("בחירת הכול")],['Shift',tt("לחיצה או גרירה: בחירת כמה צורות")],['Delete',tt("מחיקת הצורה")],['← ↑ → ↓',tt("הזזה (עם Shift: צעד גדול)")],['+ / − / 0',tt("הגדלה, הקטנה, התאמה למסך")],['Esc',tt("סגירה")],['?',tt("המסך הזה")]].map(([k,t])=>`<tr><td><kbd dir="ltr">${k}</kbd></td><td>${t}</td></tr>`).join('')}</tbody></table>`);
 }
 function showSettings(){
   const seg=(attr,cur,opts)=>`<div class="tabs">${opts.map(([v,l])=>`<button data-${attr}="${v}" class="${cur===v?'on':''}" aria-pressed="${cur===v}">${l}</button>`).join('')}</div>`;
@@ -2128,6 +2316,7 @@ store.initClaude().then(async()=>{
   const v=getView(),pv=v&&all.find(x=>x.id===v&&isProj(x)); if(pv) openDoc(pv);
   cloud.init();
   Object.values(local.all()).filter(x=>isExpiredTrash(x)).forEach(x=>store.remove(x.id));
+  if(!owner.get()) photos.tidy().catch(()=>{});   // with an account it runs after a sync, when documents of other devices are known
   maybeTour(); swSetup();
   setTimeout(checkUpdate,2500);
 });

@@ -45,7 +45,44 @@ function cleanParams(kind, p) {
   }
   return out;
 }
-const cleanOpening = (o) => ({ t: o.t === 'win' ? 'win' : 'door', w: size(o.w, 0.9), h: size(o.h, 2.1), q: clamp(Math.round(finite(o.q, 1)), 1, 999) });
+// Where one door or window stands: [side, middle as a fraction of that side, flags].
+export const HINGE = 1, OUTWARD = 2, GUESS = 4;   // hinged at the far end · opens outward · placed by the app, not by the person
+export const MAX_OPENINGS = 60;
+const cleanSpot = (a) => (Array.isArray(a) && Number.isInteger(a[0]) && a[0] >= 0 && a[0] <= LIMITS.segs && finite(a[1], -1) >= 0 && a[1] <= 1
+  ? [a[0], Math.round(a[1] * 1e5) / 1e5, finite(a[2], 0) & 7] : null);
+function cleanOpening(o) {
+  const out = { t: o.t === 'win' ? 'win' : 'door', w: size(o.w, 0.9), h: size(o.h, 2.1), q: clamp(Math.round(finite(o.q, 1)), 1, 999) };
+  const at = list(o.at, Math.min(out.q, MAX_OPENINGS)).map(cleanSpot);
+  if (at.some(Boolean)) out.at = at;
+  return out;
+}
+/** Every single door and window of a room: {i, n, t, w, h, wall, from, flags}. `i` is its line in `openings`, `n` counts within
+ *  the line, `from` is in metres along the wall. Those nobody placed are spread over the longest free stretches of wall. */
+export function layoutOpenings(lengths, openings = []) {
+  const out = [], loose = [], taken = lengths.map(() => []); let count = 0;
+  openings.forEach((o, i) => {
+    for (let n = 0; n < o.q && count < MAX_OPENINGS; n += 1, count += 1) {
+      const at = o.at && o.at[n], L = at ? lengths[at[0]] : 0, one = { i, n, t: o.t, h: o.h };
+      if (!(L > 1e-6)) { loose.push({ ...one, w: o.w }); continue; }
+      const w = Math.min(o.w, L), from = clamp(at[1] * L - w / 2, 0, L - w);
+      taken[at[0]].push([from, from + w]); out.push({ ...one, w, wall: at[0], from, flags: at[2] || 0 });
+    }
+  });
+  const gaps = lengths.flatMap((L, wall) => {
+    const free = []; let start = 0;
+    for (const [a, b] of [...taken[wall].sort((x, y) => x[0] - y[0]), [L, L]]) { if (a > start) free.push({ wall, start, L: a - start, free: (a - start) * 0.94, items: [] }); start = Math.max(start, b); }
+    return free;
+  });
+  for (const o of loose) {
+    const best = gaps.reduce((a, b) => (!a || b.free > a.free ? b : a), null); if (!best || best.free <= 0.05) break;
+    const w = Math.min(o.w, best.free); best.free -= w; best.items.push({ ...o, w });
+  }
+  for (const g of gaps) {
+    const pad = (g.L - g.items.reduce((t, o) => t + o.w, 0)) / (g.items.length + 1); let at = g.start;
+    for (const o of g.items) { at += pad; out.push({ ...o, wall: g.wall, from: at, flags: GUESS }); at += o.w; }
+  }
+  return out;
+}
 
 /** A drawable shape, or null when it cannot be understood. */
 export function cleanShape(s) {
@@ -83,10 +120,16 @@ function cleanBlock(b) {
     case 'h': case 'p': return { t: b.t, v: text(b.v, 50000) };
     case 'todo': return { t: 'todo', v: text(b.v, 5000), done: b.done === true };
     case 'sk': return validId(b.id) ? { t: 'sk', id: b.id } : null;
+    case 'img': return validId(b.id) ? { t: 'img', id: b.id, v: text(b.v, 500), w: clamp(finite(b.w, 4), 1, 10000), h: clamp(finite(b.h, 3), 1, 10000) } : null;
     case 'areas': case 'quote': return { t: b.t };
     default: return null;
   }
 }
+/** A photo as it is stored: a JPEG data URL of a sensible size, or '' when it is anything else. */
+export const cleanPhoto = (v) => (typeof v === 'string' && v.length < 4e6 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : '');
+/** Ids of the photos these records show. */
+export const photoIds = (records) => new Set(records.flatMap((r) => (r.blocks || []).filter((b) => b.t === 'img').map((b) => b.id)));
+
 /** A sketch or project document that is safe to store, draw and export; null when it is not one. */
 export function cleanRecord(r) {
   if (!isObj(r) || !validId(r.id) || r.id === SETTINGS_ID || !Array.isArray(r.shapes)) return null;

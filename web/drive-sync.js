@@ -12,6 +12,7 @@
  * and the idle-file compaction. Plain ES module with injected dependencies, so it runs under node --test. */
 
 const FILE_PREFIX = 'sirtuti-';
+const PHOTO_PREFIX = 'sirtuti-photo-';   // photos are files of their own (.txt holding a data URL), so an edit never sends them again
 const DOCUMENT_VERSION = 1;
 const SCOPES = 'https://www.googleapis.com/auth/drive.appdata openid email profile';
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
@@ -324,6 +325,14 @@ export function createDriveSync({
       return emptyDocument(deviceId());
     }
   }
+  async function createFile(name, type, body) {
+    const boundary = `sirtuti-${now()}`;
+    const metadata = JSON.stringify({ name, parents: ['appDataFolder'] });
+    const multipart = [`--${boundary}`, 'Content-Type: application/json; charset=UTF-8', '', metadata, `--${boundary}`, `Content-Type: ${type}`, '', body, `--${boundary}--`, ''].join('\r\n');
+    const res = await driveFetch(`${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
+    return (await res.json()).id;
+  }
+  const deleteFile = (id) => driveFetch(`${DRIVE_API}/files/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch((err) => { if (err.status !== 404) throw err; });
   async function writeOwnDocument(document) {
     const body = JSON.stringify(document);
     writeEpoch += 1;
@@ -333,11 +342,7 @@ export function createDriveSync({
       writeEpoch += 1;
       return;
     }
-    const boundary = `sirtuti-${now()}`;
-    const metadata = JSON.stringify({ name: ownFileName(), parents: ['appDataFolder'] });
-    const multipart = [`--${boundary}`, 'Content-Type: application/json; charset=UTF-8', '', metadata, `--${boundary}`, 'Content-Type: application/json', '', body, `--${boundary}--`, ''].join('\r\n');
-    const res = await driveFetch(`${DRIVE_UPLOAD_API}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
-    ownFileId = (await res.json()).id;
+    ownFileId = await createFile(ownFileName(), 'application/json', body);
     writeEpoch += 1;
   }
   async function flush() {
@@ -395,8 +400,9 @@ export function createDriveSync({
       await accessToken();
       dropQueuedWrites();
       await flushChain;
-      const files = (await listFiles(`name contains '${FILE_PREFIX}'`)).filter((f) => f.name.startsWith(FILE_PREFIX) && f.name.endsWith('.json'));
-      await Promise.all(files.map((f) => driveFetch(`${DRIVE_API}/files/${encodeURIComponent(f.id)}`, { method: 'DELETE' })));
+      const files = (await listFiles(`name contains '${FILE_PREFIX}'`)).filter((f) => f.name.startsWith(FILE_PREFIX));
+      const gone = await settleWithConcurrency(files, DOWNLOAD_CONCURRENCY, (f) => deleteFile(f.id));
+      const kept = gone.find((r) => r.status === 'rejected'); if (kept) throw kept.reason;
       await revoke(session.accessToken);
       endSession();
     },
@@ -404,6 +410,18 @@ export function createDriveSync({
     loadAll: readMerged,
     upsert: (item) => enqueue({ type: 'upsert', item }),
     remove: (id) => enqueue({ type: 'delete', id }),
+    /** Photos in Drive: id → [{file, modified}]. An upload that was repeated can leave two copies of one photo. */
+    async listPhotos() {
+      const photos = new Map();
+      for (const f of await listFiles(`name contains '${PHOTO_PREFIX}'`)) {
+        if (!f.name.startsWith(PHOTO_PREFIX) || !f.name.endsWith('.txt')) continue;
+        const id = f.name.slice(PHOTO_PREFIX.length, -4); photos.set(id, [...(photos.get(id) || []), { file: f.id, modified: Date.parse(f.modifiedTime) || 0 }]);
+      }
+      return photos;
+    },
+    putPhoto: (id, data) => createFile(`${PHOTO_PREFIX}${id}.txt`, 'text/plain', data),
+    getPhoto: async (file) => (await driveFetch(`${DRIVE_API}/files/${encodeURIComponent(file)}?alt=media`)).text(),
+    removePhoto: deleteFile,
     /** Resolves once everything queued so far has landed in Drive. */
     flushed: async () => { if (flushTimer) { clearTimeout(flushTimer); flushChain = flushChain.then(flush); } await flushChain; },
   };

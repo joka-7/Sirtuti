@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS } from '../web/model.js';
+import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS, layoutOpenings, photoIds, cleanPhoto, GUESS } from '../web/model.js';
 
 const X = '"><img src=x onerror=alert(1)>';
 const rect = (o = {}) => ({ id: 'a', kind: 'rect', name: 'r', p: { w: 4, h: 3 }, x: 1, y: 2, rot: 0, color: '#2f6fb0', ...o });
@@ -56,4 +56,23 @@ test('trash expires after the promised number of days', () => {
 test('business details are bounded and typed', () => {
   const b = cleanBiz({ name: { a: 1 }, vat: 900, cur: X, catalog: [null, { name: 'x', rate: -4 }] }, { cur: 'EUR', vat: 20 });
   assert.deepEqual([b.name, b.vat, b.cur, b.catalog.length, b.catalog[0].rate], ['', 100, 'EUR', 1, 0]);
+});
+test('door positions survive cleaning, and nonsense positions are dropped', () => {
+  const op = (at) => cleanShape({ kind: 'rect', p: { w: 4, h: 3 }, op: [{ t: 'door', w: 0.9, h: 2, q: 2, at }] }).op[0].at;
+  assert.deepEqual(op([[1, 0.5, 3], null]), [[1, 0.5, 3], null]);
+  assert.deepEqual(op([[0, 0.123456789, 99], [1, 2]]), [[0, 0.12346, 3], null]);
+  for (const bad of [undefined, 'x', [[-1, 0.5]], [[0, NaN]], [['0', 0.5]], [[0.5, 0.5]]]) assert.equal(op(bad), undefined);
+});
+test('a placed door keeps its place, stays on a wall that got shorter, and the rest go around it', () => {
+  const door = { t: 'door', w: 1, h: 2, q: 2, at: [[0, 0.5, 0]] }, [a, b] = layoutOpenings([4, 3, 4, 3], [door]);
+  assert.deepEqual([a.wall, a.from, a.flags], [0, 1.5, 0]); assert.equal(b.flags, GUESS); assert.ok(b.wall !== 0);
+  const [tight] = layoutOpenings([1.2, 3], [{ ...door, q: 1, at: [[0, 1, 0]] }]); assert.ok(Math.abs(tight.from - 0.2) < 1e-9);
+  assert.equal(layoutOpenings([4], [{ ...door, q: 1, at: [[7, 0.5, 0]] }])[0].wall, 0);   // the side it was on is gone
+  for (const o of layoutOpenings([3], [{ ...door, q: 9 }])) assert.ok(o.from >= 0 && o.from + o.w <= 3 + 1e-9);
+});
+test('documents keep photos by id and accept only pictures', () => {
+  const r = cleanRecord({ id: 'p1', kind: 'project', shapes: [], blocks: [{ t: 'img', id: 'f1', v: 'x', w: 800, h: 'q' }, { t: 'img', id: '"><b' }] });
+  assert.deepEqual(r.blocks, [{ t: 'img', id: 'f1', v: 'x', w: 800, h: 3 }]); assert.deepEqual([...photoIds([r, {}])], ['f1']);
+  assert.ok(cleanPhoto('data:image/jpeg;base64,AAAA'));
+  for (const bad of ['data:image/svg+xml;base64,AAAA', 'data:image/jpeg;base64,AA"A', 'https://x.y/z.jpg', 7, null]) assert.equal(cleanPhoto(bad), '');
 });

@@ -1,4 +1,5 @@
 import { test, expect, start, names, rename } from './helpers.js';
+import { newDocWithPhoto } from './photos-helper.js';
 
 /** Google Drive's hidden app folder, in memory, shared by the "devices" of one test. */
 function fakeDrive() {
@@ -15,6 +16,7 @@ function fakeDrive() {
       if (q.method() === 'POST') { const parts = body.split('\r\n'); key = `f${++seq}`; body = parts[7]; files.set(key, { id: key, name: JSON.parse(parts[3]).name }); }
       Object.assign(files.get(key), { body, modifiedTime: String(++seq) }); return json({ id: key });
     }
+    if (q.method() === 'DELETE') { files.delete(id); return r.fulfill({ status: 204, headers }); }
     if (id) return r.fulfill({ headers, contentType: 'application/json', body: files.get(id).body });
     const exact = u.searchParams.get('q').match(/^name = '(.*)'$/);
     return json({ files: [...files.values()].filter((f) => !exact || f.name === exact[1]).map(({ id: i, name, modifiedTime }) => ({ id: i, name, modifiedTime })) });
@@ -47,4 +49,13 @@ test('two devices that did not see each other\'s edit keep both', async ({ brows
 test('an expired Google session keeps the work on the device and says so', async ({ browser }) => {
   const drive = fakeDrive(), a = await device(browser, drive); await edit(a, 'לפני');
   drive.status = 401; await rename(a, 'אחרי'); await expect(a.locator('#acctBtn')).toHaveClass(/warn/, { timeout: 10000 }); expect(await names(a)).toEqual(['אחרי']);
+});
+test('a photo reaches the other device, and leaves Drive when its document is gone for good', async ({ browser }) => {
+  const drive = fakeDrive(), a = await device(browser, drive), inDrive = () => [...drive.files.values()].filter((f) => f.name.startsWith('sirtuti-photo-')).length;
+  await newDocWithPhoto(a); await expect(a.locator('#docStatus')).toContainText('נשמר'); await a.click('#docBack'); await sync(a); expect(inDrive()).toBe(1);
+  const b = await device(browser, drive); await uploaded(b); await b.click('#listBtn'); await b.click('[data-tab=pj]'); await b.click('[data-openp]');
+  await expect(b.locator('.bimg img')).toHaveAttribute('src', /^data:image\/jpeg/, { timeout: 10000 });
+  await a.click('#listBtn'); await a.click('[data-tab=pj]'); await a.click('[data-del]'); await a.click('[data-tab=tr]');
+  await a.click('[data-gone]'); await a.click('[data-gone]'); await expect(a.locator('[data-gone]')).toHaveCount(0); await a.keyboard.press('Escape');
+  await sync(a); expect(inDrive()).toBe(0);
 });
