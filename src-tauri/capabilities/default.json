@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Save exports and backups, and mirror sketches to a folder the user picks (any drive, e.g. a Google Drive folder).",
+  "description": "Save exports and backups, and mirror sketches to a folder the user picks. No path is allowed up front: the native dialogs add exactly the file or folder the user chose, and tauri-plugin-persisted-scope remembers the folder across restarts.",
   "windows": ["main"],
   "permissions": [
     "core:default",
@@ -11,10 +11,6 @@
     "fs:allow-write-text-file",
     "fs:allow-read-text-file",
     "fs:allow-read-dir",
-    "fs:allow-remove",
-    {
-      "identifier": "fs:scope",
-      "allow": [{ "path": "**" }]
-    }
+    "fs:allow-remove"
   ]
 }

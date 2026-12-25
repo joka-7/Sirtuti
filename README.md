@@ -9,9 +9,9 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 
 ## Screenshots
 
-| Sketch with dimensions | Area summary | Shape picker |
-| :-: | :-: | :-: |
-| ![Example pergola sketch with dimensions, areas and perimeters](docs/screenshots/en-sketch.png) | ![Area summary table with the total](docs/screenshots/en-areas.png) | ![Shape picker](docs/screenshots/en-shapes.png) |
+| Sketch with dimensions | Area summary | Shape picker | Price quote |
+| :-: | :-: | :-: | :-: |
+| ![Example pergola sketch with dimensions, areas and perimeters](docs/screenshots/en-sketch.png) | ![Area summary table with the total](docs/screenshots/en-areas.png) | ![Shape picker](docs/screenshots/en-shapes.png) | ![Price quote with wall painting](docs/screenshots/en-quote.png) |
 
 | Hebrew (right to left) | French |
 | :-: | :-: |
@@ -24,6 +24,14 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - Duplicate a sketch (*My sketches* → copy icon) to edit it under a new name without touching the original; export an editable sketch file and re-import it later.
 - Choose whether the date appears in the header of exported PNG/PDF/Word files.
 - Drag, rotate, snap to other shapes' corners, duplicate, undo/redo, bring to front / send to back.
+- **Price quotes:** line items measured from the sketch (floor area, wall area, perimeter) or by unit and hour, with waste, discount and VAT. Wall area uses the wall height of each room minus its doors and windows. Prices you type are remembered as a price list, your business details appear at the top, and the quote exports to PDF, to a project document or as text.
+- **Doors and windows:** drag each one to its place on the wall, with the distance to the corners shown; tap a door to change which way it opens. Their area comes off the wall area, and they appear in exports and in 3D.
+- **Several shapes at once:** select with Shift, by dragging an area or with the select button on a phone, then move, copy, recolour, lock or delete them together.
+- **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
+- **Site photos** in project documents, with captions, in Word, PDF, backups and Drive sync.
+- **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own Anthropic API key, kept only on the device.
+- Choose what you see: hide the features and drawing details you do not need, light or dark theme, label size.
+- Search, sort and pin sketches. Deleted ones stay in the trash for 30 days.
 - Area and perimeter per shape (each can be hidden), an area summary that can be copied as text.
 - Export a sketch to PNG or a one-page A4 PDF with all dimensions and an area table.
 - Settings: language (Hebrew / English / French) and units (metric m, m² or imperial ft-in, ft²). New users get their device language; values are always stored in meters, so switching units never changes a sketch.
@@ -44,7 +52,7 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - Project documents are stored the same way as sketches (same sync, folder and backup), as entries with `kind: "project"`.
 - **Without sign-in:** only on the device (browser storage, or the desktop app's own storage).
 - **Desktop app with an auto-save folder:** also as one file per sketch (`<name> (<id>).sirtuti.json`) in the chosen folder, rewritten on every change. Set it in *My sketches* (הסקיצות שלי) → *Auto-save to folder*. If the folder is synced by Google Drive, OneDrive or Dropbox, sketches are backed up to the cloud and shared between computers that use the same folder: new or changed files are picked up when the app opens or regains focus, and deleted files are removed.
-- **Signed in with Google (web app):** on the device and in the user's own Google Drive (`appDataFolder`, one file per device `sirtuti-<deviceId>.json`, newest version of each sketch wins, deletes are kept as tombstones), synced across devices. Works offline and syncs when back online. Signing out removes the sketches from that device (they stay in Drive); *Delete all my data from Drive* removes them from Drive too and revokes the app's access.
+- **Signed in with Google (web app):** on the device and in the user's own Google Drive (`appDataFolder`, one file per device `sirtuti-<deviceId>.json`, newest version of each sketch wins, and if two devices changed the same sketch without seeing each other's edit, both versions are kept; deletes are kept as tombstones), synced across devices. Works offline and syncs when back online. Signing out removes the sketches from that device and the AI key from that device (the sketches stay in Drive); *Delete all my data from Drive* removes them from Drive too and revokes the app's access.
 - Google sign-in is not available inside the desktop app (Google blocks sign-in from embedded webviews). Use the installed web app for sync, or move sketches with backup files.
 
 ## Setting up Google Drive sync
@@ -61,40 +69,56 @@ Google's sign-in script (`accounts.google.com/gsi/client`) is only loaded when t
 ## Project layout
 ```
 web/                         The app (static, no build step)
-  index.html                 Entire UI: HTML, CSS and JS
+  index.html                 Markup and the Content-Security-Policy
+  app.css                    Styles
+  app.js                     The app: board, lists, documents, quotes, exports, sync glue
+  model.js                   Data rules with no DOM: validation of every sketch, quote arithmetic, conflict rules
+  photos.js                  Site photos (IndexedDB)
+  view3d.js                  3D view (WebGL, loaded on demand)
+  ai.js                      AI assistant (ES module, loaded on demand)
   i18n.js                    English and French translations (keys are the Hebrew source strings)
   drive-sync.js              Google Drive sync (ES module, loaded on demand)
   drive-config.js            Google OAuth client ID (empty = no sign-in)
   vendor/docx.js             Bundled docx library for Word export
+  vendor/anthropic.js        Bundled Anthropic SDK for the assistant
+  fonts/                     Rubik (SIL Open Font License)
   sw.js                      Service worker for offline use
   manifest.webmanifest       PWA manifest
   icons/
 src-tauri/                   Desktop app (Tauri 2) wrapping web/
 tools/*-entry.js             Entries for the vendor bundles
-tests/                       Unit tests (node --test) for the Drive sync module
+tests/                       Unit tests (node --test), and browser tests in tests/e2e (Playwright)
 .github/workflows/
-  pages.yml                  Deploys web/ to GitHub Pages on push to main
+  tests.yml                  Unit and browser tests on every pull request
+  pages.yml                  Runs the tests, then deploys web/ to GitHub Pages on push to main
   release.yml                Builds desktop installers on tag push (v*)
 ```
+
+## Security
+- Every sketch that comes from outside (backup file, Drive, auto-save folder, AI) passes through `cleanRecord` in `web/model.js` before it is stored or drawn. New fields must be added there or they are dropped.
+- The page's Content-Security-Policy (in `web/index.html`, and again in `src-tauri/tauri.conf.json` for the desktop app) blocks inline scripts and limits connections to Google, GitHub and Anthropic. A new outside host must be added in both places.
+- The desktop app can only touch files and folders the user picked in a system dialog. After updating from 0.6.1 or earlier, the auto-save folder has to be picked once more.
 
 ## Development
 ```bash
 npm install
 npm run dev                  # serve web/ at http://localhost:8000
 npm run tauri dev            # run the desktop app (needs Rust + Tauri prerequisites)
-npm test                     # unit tests for web/drive-sync.js
+npm test                     # unit tests
+npx playwright install chromium   # once, for the browser tests
+npm run test:e2e             # browser tests
 npm run build:docx           # rebuild web/vendor/docx.js after upgrading docx
+npm run build:anthropic      # rebuild web/vendor/anthropic.js after upgrading the SDK
 ```
 Tauri prerequisites: https://v2.tauri.app/start/prerequisites/
 
 ## Translations
-UI strings in `web/index.html` are Hebrew and wrapped in `tt("...")`; `web/i18n.js` maps each one to English and French. To add a string, wrap it in `tt()` and add its translations. To add a language, add an object to `i18n.js` and a button in the settings dialog.
+UI strings are Hebrew: in `web/app.js` and `web/ai.js` they are wrapped in `tt("...")`, and in `web/index.html` they are translated on load. `web/i18n.js` maps each one to English and French. To add a string, wrap it in `tt()` and add its translations (`npm test` fails if one is missing). To add a language, add an object to `i18n.js` and a button in the settings dialog.
 
 ## Releasing
 1. Bump the version in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`.
-2. Bump `VERSION` in `web/sw.js` so installed PWAs pick up the new files.
-3. Push to `main` (web app deploys automatically), then run **Actions → Desktop release → Run workflow** (or push a tag like `v0.6.0`).
-4. The workflow publishes release `v<version>` with the Windows, macOS and Linux installers, then builds, signs and attaches the Android APK.
+2. Push to `main` (the web app deploys automatically, and the workflow stamps a new cache version so installed copies offer the update), then run **Actions → Desktop release → Run workflow** (or push a tag like `v0.6.0`).
+3. The workflow publishes release `v<version>` with the Windows, macOS and Linux installers, then builds, signs and attaches the Android APK.
 
 ### Android signing
 The APK is signed with the keystore in the repository secrets `ANDROID_KEYSTORE_B64` (base64 of a `.jks` with alias `sirtuti`; it may be split, with the rest in `ANDROID_KEYSTORE_B64_2`) and `ANDROID_KEY_PASSWORD` (store and key password). Keep the same keystore forever: Android only installs an update over an existing app when it is signed with the same key. Without these secrets the workflow signs with a throwaway key and prints a warning; such builds must be uninstalled before installing the next one.

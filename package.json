@@ -7,10 +7,14 @@
   "scripts": {
     "dev": "python3 -m http.server -d web 8000",
     "test": "node --test tests/*.test.js",
+    "test:e2e": "playwright test",
     "tauri": "tauri",
-    "build:docx": "esbuild tools/docx-entry.js --bundle --format=esm --minify --target=es2020 --outfile=web/vendor/docx.js"
+    "build:docx": "esbuild tools/docx-entry.js --bundle --format=esm --minify --target=es2020 --outfile=web/vendor/docx.js",
+    "build:anthropic": "esbuild tools/anthropic-entry.js --bundle --format=esm --minify --target=es2022 --platform=browser --outfile=web/vendor/anthropic.js"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@playwright/test": "1.63.0",
     "@tauri-apps/cli": "^2.12.1",
     "docx": "^9.9.0",
     "esbuild": "^0.25.0"

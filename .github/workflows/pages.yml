@@ -16,13 +16,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
   deploy:
+    needs: test
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      # A new cache name per deploy is what makes installed copies fetch the new files.
+      - run: |
+          sed -i "s/^const VERSION = .*/const VERSION = 'sirtuti-${GITHUB_SHA::12}-${GITHUB_RUN_NUMBER}';/" web/sw.js
+          grep -q "sirtuti-${GITHUB_SHA::12}" web/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

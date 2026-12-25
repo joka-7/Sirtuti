@@ -164,3 +164,12 @@ test('sign-in is refused when no client id is configured', async () => {
   const off = createDriveSync({ clientId: '', fetchImpl: async () => { throw new Error('no'); } });
   await assert.rejects(off.signIn(), (e) => e instanceof DriveSyncError && e.code === 'not-configured'); assert.equal(off.isConfigured(), false); void api;
 });
+test('photos are files of their own: listed, read back, never mixed with device files, and deleted with everything else', async () => {
+  const g = fakeGoogle(); const { api } = client(g); await api.signIn();
+  await api.upsert(sk('s1', 1)); await api.putPhoto('f1', 'data:image/jpeg;base64,AAAA');
+  const list = await api.listPhotos(); assert.deepEqual([...list.keys()], ['f1']);
+  assert.equal(await api.getPhoto(list.get('f1')[0].file), 'data:image/jpeg;base64,AAAA');
+  assert.deepEqual((await api.loadAll()).items.map((i) => i.id), ['s1']);
+  await api.removePhoto(list.get('f1')[0].file); assert.equal((await api.listPhotos()).size, 0);
+  await api.putPhoto('f2', 'x'); await api.deleteAllSyncedData(); assert.equal(g.files.size, 0);
+});
