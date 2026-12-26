@@ -10,13 +10,13 @@
     "test:e2e": "playwright test",
     "tauri": "tauri",
     "build:docx": "esbuild tools/docx-entry.js --bundle --format=esm --minify --target=es2020 --outfile=web/vendor/docx.js",
-    "build:anthropic": "esbuild tools/anthropic-entry.js --bundle --format=esm --minify --target=es2022 --platform=browser --outfile=web/vendor/anthropic.js"
+    "build:agent": "esbuild tools/agent-entry.js --bundle --format=esm --minify --target=es2022 --platform=browser --outfile=web/vendor/agent.js"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.25.0",
     "@playwright/test": "1.63.0",
     "@tauri-apps/cli": "^2.12.1",
     "docx": "^9.9.0",
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "modeldispatcher-browser-agent": "^0.7.3"
   }
 }

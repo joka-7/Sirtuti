@@ -29,7 +29,7 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - **Several shapes at once:** select with Shift, by dragging an area or with the select button on a phone, then move, copy, recolour, lock or delete them together.
 - **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
 - **Site photos** in project documents, with captions, in Word, PDF, backups and Drive sync.
-- **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own Anthropic API key, kept only on the device.
+- **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own API key for Gemini, Groq (both have a free one), Claude or OpenAI, kept only on the device, and moves to the next saved service when one fails. Runs on the shared [ModelDispatcher](https://github.com/joka-7/ModelDispatcher) browser agent.
 - Choose what you see: hide the features and drawing details you do not need, light or dark theme, label size.
 - Search, sort and pin sketches. Deleted ones stay in the trash for 30 days.
 - Area and perimeter per shape (each can be hidden), an area summary that can be copied as text.
@@ -76,11 +76,12 @@ web/                         The app (static, no build step)
   photos.js                  Site photos (IndexedDB)
   view3d.js                  3D view (WebGL, loaded on demand)
   ai.js                      AI assistant (ES module, loaded on demand)
+  ai-photo.js                Reads a photographed sketch for the assistant
   i18n.js                    English and French translations (keys are the Hebrew source strings)
   drive-sync.js              Google Drive sync (ES module, loaded on demand)
   drive-config.js            Google OAuth client ID (empty = no sign-in)
   vendor/docx.js             Bundled docx library for Word export
-  vendor/anthropic.js        Bundled Anthropic SDK for the assistant
+  vendor/agent.js            Bundled ModelDispatcher browser agent
   fonts/                     Rubik (SIL Open Font License)
   sw.js                      Service worker for offline use
   manifest.webmanifest       PWA manifest
@@ -96,7 +97,7 @@ tests/                       Unit tests (node --test), and browser tests in test
 
 ## Security
 - Every sketch that comes from outside (backup file, Drive, auto-save folder, AI) passes through `cleanRecord` in `web/model.js` before it is stored or drawn. New fields must be added there or they are dropped.
-- The page's Content-Security-Policy (in `web/index.html`, and again in `src-tauri/tauri.conf.json` for the desktop app) blocks inline scripts and limits connections to Google, GitHub and Anthropic. A new outside host must be added in both places.
+- The page's Content-Security-Policy (in `web/index.html`, and again in `src-tauri/tauri.conf.json` for the desktop app) blocks inline scripts and limits connections to Google, GitHub and the assistant's AI services. A new outside host must be added in both places.
 - The desktop app can only touch files and folders the user picked in a system dialog. After updating from 0.6.1 or earlier, the auto-save folder has to be picked once more.
 
 ## Development
@@ -108,7 +109,7 @@ npm test                     # unit tests
 npx playwright install chromium   # once, for the browser tests
 npm run test:e2e             # browser tests
 npm run build:docx           # rebuild web/vendor/docx.js after upgrading docx
-npm run build:anthropic      # rebuild web/vendor/anthropic.js after upgrading the SDK
+npm run build:agent          # rebuild web/vendor/agent.js after upgrading modeldispatcher-browser-agent
 ```
 Tauri prerequisites: https://v2.tauri.app/start/prerequisites/
 

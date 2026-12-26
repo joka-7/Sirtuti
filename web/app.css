@@ -382,3 +382,8 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;paddi
 .bimg.none img{display:none}.bimg.none::before{content:attr(data-none);display:block;padding:22px 14px;text-align:center;color:var(--ink-2)}
 .bcap{width:100%;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;padding:9px 12px}
 .addbar .chip svg{width:16px;height:16px}
+.aisvc{display:flex;flex-direction:column;gap:8px}
+.svc{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.svc small{flex:1;color:var(--ink-2)}
+.svc .f{width:100%;direction:ltr}
+.ailog a{color:var(--accent)}
