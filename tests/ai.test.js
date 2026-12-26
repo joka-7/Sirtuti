@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runTool, format, describe } from '../web/ai.js';
+import { runTool, format, describe, parseConfig } from '../web/ai.js';
 
 const ctx = () => ({
   sk: { name: 's', shapes: [{ id: 'a', kind: 'rect', name: 'room', p: { w: 4, h: 3 }, x: 0, y: 0, rot: 0, color: '#2f6fb0' }], quote: { items: [], disc: 0, vat: 18, cur: 'ILS', client: 'Secret Client', address: 'Secret Street', notes: '' } },
@@ -31,4 +31,10 @@ test('setting quote items keeps the client and the VAT', () => {
 });
 test('answers are escaped before formatting', () => {
   assert.equal(format('**hi** <img src=x>\n- a\n- b'), '<div><b>hi</b> &lt;img src=x&gt;</div><ul><li>a</li><li>b</li></ul>');
+});
+test('saved services are read back, and a key saved by an earlier version still works', () => {
+  assert.deepEqual(parseConfig('sk-ant-abc', 'claude-sonnet-5-6').providers, [{ provider: 'anthropic', model: 'claude-sonnet-5-6', apiKeys: ['sk-ant-abc'] }]);
+  const two = JSON.stringify({ providers: [{ provider: 'gemini', model: 'g', apiKeys: ['k'] }, { provider: 'groq', model: 'q', apiKeys: [] }, { provider: 'evil', model: 'x', apiKeys: ['k'] }] });
+  assert.deepEqual(parseConfig(two).providers.map((p) => p.provider), ['gemini']);
+  for (const bad of ['', '{', 'null']) assert.deepEqual(parseConfig(bad).providers, []);
 });

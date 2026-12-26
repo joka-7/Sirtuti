@@ -1,36 +1,67 @@
 import { test, expect, records, shapes } from './helpers.js';
 
-/** One streamed answer, in the shape the Anthropic API sends it. */
-function answer(blocks, stop) {
-  let out = ''; const send = (type, data) => { out += `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`; };
-  send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'test', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  blocks.forEach((b, index) => {
-    if (typeof b === 'string') { send('content_block_start', { index, content_block: { type: 'text', text: '' } }); send('content_block_delta', { index, delta: { type: 'text_delta', text: b } }); } else {
-      send('content_block_start', { index, content_block: { type: 'tool_use', id: `t${index}`, name: b.name, input: {} } }); send('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(b.input) } });
-    }
-    send('content_block_stop', { index });
+const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+const GEMINI = 'https://generativelanguage.googleapis.com/**', CLAUDE = 'https://api.anthropic.com/**';
+const KEY = 'k'.repeat(39), CLAUDE_KEY = 'sk-ant-' + 'x'.repeat(20);
+/** Answers as Gemini does: a string is text, an object is a tool call, a number is an HTTP error. */
+const gemini = (parts) => ({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: parts.map((p) => typeof p === 'string' ? { text: p } : { functionCall: { name: p.name, args: p.input } }) } }] });
+
+/** Serve prepared replies for one provider and collect what was asked of it. */
+async function serve(page, url, replies) {
+  const sent = [];
+  await page.route(url, (r) => {
+    const q = r.request(); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
+    if (q.method() === 'GET') return r.fulfill({ headers, json: q.url().includes('google') ? { models: [{ name: 'models/gemini-9-flash', supportedGenerationMethods: ['generateContent'] }] } : { data: [] } });
+    sent.push(q.postDataJSON()); const next = replies.shift();
+    return typeof next === 'number' ? r.fulfill({ status: next, headers, json: { error: { message: next === 400 ? 'API key not valid' : 'quota exceeded' } } }) : r.fulfill({ headers, json: next });
   });
-  send('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } }); send('message_stop', {}); return out;
+  return sent;
 }
-const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'x-should-retry': 'false' };
+const say = async (page, t) => { await page.fill('#aiText', t); await page.click('[data-a=send]'); };
+const addKey = async (page, service, key) => { await page.selectOption('#aiSvc', service); await page.fill('#aiKey', key); await page.click('[data-a=savekey]'); };
 
 test('the assistant draws, prices, can be undone and recovers from errors', async ({ app: page }) => {
-  const sent = [], replies = [
-    answer(['משרטט <img src=x onerror="window.__ran=1">', { name: 'add_shapes', input: { shapes: [{ kind: 'rect', name: 'מטבח', params: { w: 3, h: 3 }, x: 0, y: 7, ht: 2.7 }] } }], 'tool_use'),
-    answer([{ name: 'set_quote', input: { items: [{ name: 'צביעה', basis: 'walls', rate: 40 }] } }], 'tool_use'), answer(['מוכן'], 'end_turn'), 401, answer(['היי'], 'end_turn')];
-  await page.route('https://api.anthropic.com/**', (r) => {
-    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
-    sent.push(r.request().postDataJSON()); const next = replies.shift();
-    return next === 401 ? r.fulfill({ status: 401, headers, contentType: 'application/json', body: '{"type":"error","error":{"type":"authentication_error","message":"no"}}' }) : r.fulfill({ headers, contentType: 'text/event-stream', body: next });
-  });
-  const say = async (t) => { await page.fill('#aiText', t); await page.click('[data-a=send]'); };
-  await page.click('#aiBtn'); await page.fill('#aiKey', 'sk-ant-' + 'x'.repeat(20)); await page.click('[data-a=savekey]');
-  await say('מטבח'); await expect(shapes(page)).toHaveCount(3); await expect(page.locator('[data-a=undo]')).toBeVisible();
+  const sent = await serve(page, GEMINI, [
+    gemini([{ name: 'add_shapes', input: { shapes: [{ kind: 'rect', name: 'מטבח', params: { w: 3, h: 3 }, x: 0, y: 7, ht: 2.7 }] } }]),
+    gemini([{ name: 'set_quote', input: { items: [{ name: 'צביעה', basis: 'walls', rate: 40 }] } }]), gemini(['מוכן <img src=x onerror="window.__ran=1">']), 400, gemini(['היי'])]);
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY);
+  await say(page, 'מטבח'); await expect(shapes(page)).toHaveCount(3); await expect(page.locator('[data-a=undo]')).toBeVisible();
   await expect.poll(async () => (await records(page))[0]?.quote?.items[0]?.name).toBe('צביעה');
   expect(await page.evaluate(() => window.__ran)).toBeUndefined();
   await page.click('[data-a=undo]'); await expect(shapes(page)).toHaveCount(2);
-  await say('שוב'); await expect(page.locator('.msg.bad')).toContainText('המפתח לא התקבל');
-  await say('היי'); await expect(page.locator('.msg.bot').last()).toContainText('היי');
-  expect(sent.at(-1).messages.map((m) => m.role).filter((r, i, l) => r === l[i - 1])).toEqual([]);   // roles still alternate after the failure
-  expect(await page.evaluate(() => localStorage.getItem('sketcher.v1'))).not.toContain('sk-ant');
+  await say(page, 'שוב'); await expect(page.locator('.msg.bad')).toContainText('המפתח לא התקבל');
+  await say(page, 'היי'); await expect(page.locator('.msg.bot').last()).toContainText('היי');
+  expect(sent.at(-1).contents.map((m) => m.role).filter((r, i, l) => r === l[i - 1])).toEqual([]);   // roles still alternate after the failure
+  expect(await page.evaluate(() => localStorage.getItem('sketcher.v1'))).not.toContain(KEY);
+});
+
+test('a second service takes over, and services can be reordered and removed', async ({ app: page }) => {
+  await serve(page, GEMINI, [429, 429]);
+  const claude = await serve(page, CLAUDE, [{ content: [{ type: 'text', text: 'מהגיבוי' }], stop_reason: 'end_turn' }]);
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); await page.click('[data-a=setup]');
+  await expect(page.locator('select[data-m=gemini]')).toContainText('gemini-9-flash');
+  await addKey(page, 'anthropic', CLAUDE_KEY); await expect(page.locator('.svc')).toHaveCount(2);
+  await page.click('[data-a=back]'); await say(page, 'היי'); await expect(page.locator('.msg.bot')).toContainText('מהגיבוי'); expect(claude).toHaveLength(1);
+  await page.click('[data-a=setup]'); await page.click('[data-a=first]'); await expect(page.locator('.svc').first()).toContainText('Claude');
+  await page.click('.svc >> nth=1 >> [data-a=delkey]'); await expect(page.locator('.svc')).toHaveCount(1);
+  await page.click('[data-a=delkey]'); await expect(page.locator('.svc')).toHaveCount(0);
+  expect(await page.evaluate(() => [localStorage.getItem('sirtuti.ai'), sessionStorage.getItem('sirtuti.ai')])).toEqual([null, null]);
+});
+
+test('a photographed sketch is read first and then drawn', async ({ app: page }) => {
+  const sent = await serve(page, GEMINI, [gemini(['סלון 4 על 5']), gemini([{ name: 'add_shapes', input: { shapes: [{ kind: 'rect', params: { w: 5, h: 4 }, x: 0, y: 9 }] } }]), gemini(['ציירתי'])]);
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY);
+  const png = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 40; c.height = 30; return c.toDataURL().split(',')[1]; });
+  await page.setInputFiles('#aiFile', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.locator('.aithumb')).toBeVisible(); await page.click('[data-a=send]');
+  await expect(shapes(page)).toHaveCount(3); await expect(page.locator('.msg.bot')).toContainText('ציירתי');
+  expect(sent[0].contents[0].parts[0].inlineData.mimeType).toBe('image/jpeg'); expect(sent[1].contents[0].parts[0].text).toContain('<photo>סלון 4 על 5</photo>');
+});
+
+test('stopping an answer keeps the sketch and the chat usable', async ({ app: page }) => {
+  let release; const gate = new Promise((r) => { release = r; }); let n = 0;
+  await page.route(GEMINI, async (r) => { if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers }); n += 1; if (n === 1) { await gate; return r.abort().catch(() => {}); } return r.fulfill({ headers, json: gemini(['כאן']) }); });
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); await say(page, 'מטבח'); await page.click('[data-a=stop]');
+  await expect(page.locator('[data-a=send]')).toBeVisible(); await expect(page.locator('.msg.bad')).toHaveCount(0); release();
+  await say(page, 'היי'); await expect(page.locator('.msg.bot')).toContainText('כאן'); await expect(shapes(page)).toHaveCount(2);
 });
