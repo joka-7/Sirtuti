@@ -39,7 +39,7 @@ const COMMON = {
   name: { type: 'string', description: 'Label, or the content of a text note' }, x: num('Centre x'), y: num('Centre y'), rot: num('Degrees clockwise'),
   color: { type: 'string', description: 'Hex colour such as #2f6fb0' }, include: { type: 'boolean', description: 'Counted in the total area' },
   ht: num('Wall height; 0 removes it'),
-  openings: { type: 'array', description: 'Doors and windows, replacing the current list', items: { type: 'object', properties: { t: { type: 'string', enum: ['door', 'win'] }, w: { type: 'number' }, h: { type: 'number' }, q: { type: 'integer' }, at: { type: 'array', description: 'Position of each one: [side, middle of the opening as a fraction 0-1 of that side]. Keep it when changing other fields; leave it out if unknown', items: { type: 'array', items: { type: 'number' } } } }, required: ['t', 'w', 'h', 'q'] } },
+  openings: { type: 'array', description: 'Doors and windows, replacing the current list', items: { type: 'object', properties: { t: { type: 'string', enum: ['door', 'win'] }, w: { type: 'number' }, h: { type: 'number' }, q: { type: 'integer' }, sill: num('Windows only: height above the floor. Leave it out if unknown'), at: { type: 'array', description: 'Position of each one: [side, middle of the opening as a fraction 0-1 of that side]. Keep it when changing other fields; leave it out if unknown', items: { type: 'array', items: { type: 'number' } } } }, required: ['t', 'w', 'h', 'q'] } },
 };
 export const TOOLS = [
   { name: 'add_shapes', description: 'Add shapes, rooms or notes to the open sketch. Returns the updated sketch.',

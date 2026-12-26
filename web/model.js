@@ -54,6 +54,7 @@ function cleanOpening(o) {
   const out = { t: o.t === 'win' ? 'win' : 'door', w: size(o.w, 0.9), h: size(o.h, 2.1), q: clamp(Math.round(finite(o.q, 1)), 1, 999) };
   const at = list(o.at, Math.min(out.q, MAX_OPENINGS)).map(cleanSpot);
   if (at.some(Boolean)) out.at = at;
+  if (out.t === 'win' && finite(o.sill, -1) >= 0) out.sill = Math.min(o.sill, 1000);   // height of a window above the floor
   return out;
 }
 /** Every single door and window of a room: {i, n, t, w, h, wall, from, flags}. `i` is its line in `openings`, `n` counts within
@@ -62,7 +63,7 @@ export function layoutOpenings(lengths, openings = []) {
   const out = [], loose = [], taken = lengths.map(() => []); let count = 0;
   openings.forEach((o, i) => {
     for (let n = 0; n < o.q && count < MAX_OPENINGS; n += 1, count += 1) {
-      const at = o.at && o.at[n], L = at ? lengths[at[0]] : 0, one = { i, n, t: o.t, h: o.h };
+      const at = o.at && o.at[n], L = at ? lengths[at[0]] : 0, one = { i, n, t: o.t, h: o.h, sill: o.sill };
       if (!(L > 1e-6)) { loose.push({ ...one, w: o.w }); continue; }
       const w = Math.min(o.w, L), from = clamp(at[1] * L - w / 2, 0, L - w);
       taken[at[0]].push([from, from + w]); out.push({ ...one, w, wall: at[0], from, flags: at[2] || 0 });
@@ -151,6 +152,11 @@ export function cleanRecord(r) {
   }
   return out;
 }
+
+/** Written on every record that is saved or sent. Versions from before price quotes drop both this mark and the quote. */
+export const FORMAT = 2;
+/** A record edited by such a version, with the quote it dropped put back from the last copy known to have one. */
+export const keepQuote = (r, known) => (isObj(r) && !(r.fmt >= FORMAT) && !r.quote && known && known.quote ? { ...r, quote: known.quote } : r);
 
 /** Business details and price list: the one settings record that syncs between devices. */
 export function cleanBiz(b, defaults = {}) {

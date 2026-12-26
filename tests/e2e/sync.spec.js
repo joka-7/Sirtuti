@@ -59,3 +59,12 @@ test('a photo reaches the other device, and leaves Drive when its document is go
   await a.click('[data-gone]'); await a.click('[data-gone]'); await expect(a.locator('[data-gone]')).toHaveCount(0); await a.keyboard.press('Escape');
   await sync(a); expect(inDrive()).toBe(0);
 });
+test('an edit made by an older version leaves the price quote in place', async ({ browser }) => {
+  const drive = fakeDrive(), a = await device(browser, drive); await edit(a, 'סלון'); await a.context().close();
+  const [file] = drive.files.values(), doc = JSON.parse(file.body), [id] = Object.keys(doc.records), { item, at } = doc.records[id];
+  item.quote = { items: [{ name: 'צביעה', basis: 'floor', rate: 40 }] }; file.body = JSON.stringify(doc); file.modifiedTime = '900';
+  const { quote, fmt, base, ...old } = item; expect(fmt).toBe(2);
+  drive.files.set('old', { id: 'old', name: 'sirtuti-old.json', modifiedTime: '901', body: JSON.stringify({ version: doc.version, device: 'old', records: { [id]: { item: { ...old, name: 'סלון ישן', updated: item.updated + 5000 }, at: at + 5000 } } }) });
+  const b = await device(browser, drive); await expect(b.locator('#skname')).toHaveValue('סלון ישן');
+  expect(await b.evaluate(() => Object.values(JSON.parse(localStorage.getItem('sketcher.v1')).sketches)[0].quote.items[0].name)).toBe('צביעה');
+});

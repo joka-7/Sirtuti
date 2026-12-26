@@ -25,7 +25,7 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - Choose whether the date appears in the header of exported PNG/PDF/Word files.
 - Drag, rotate, snap to other shapes' corners, duplicate, undo/redo, bring to front / send to back.
 - **Price quotes:** line items measured from the sketch (floor area, wall area, perimeter) or by unit and hour, with waste, discount and VAT. Wall area uses the wall height of each room minus its doors and windows. Prices you type are remembered as a price list, your business details appear at the top, and the quote exports to PDF, to a project document or as text.
-- **Doors and windows:** drag each one to its place on the wall, with the distance to the corners shown; tap a door to change which way it opens. Their area comes off the wall area, and they appear in exports and in 3D.
+- **Doors and windows:** drag each one to its place on the wall, or type its distance from the corner and a window's height above the floor; tap a door to change which way it opens. Their area comes off the wall area, and they appear in exports and in 3D.
 - **Several shapes at once:** select with Shift, by dragging an area or with the select button on a phone, then move, copy, recolour, lock or delete them together.
 - **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
 - **Site photos** in project documents, with captions, in Word, PDF, backups and Drive sync.

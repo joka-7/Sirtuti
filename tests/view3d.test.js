@@ -49,3 +49,7 @@ test('a round room keeps its door on the circle', () => {
   const s = buildScene([{ circle: { x: 0, y: 0, r: 2 }, closed: true, ht: 2.5, color: '#2f6fb0', op: [{ t: 'door', w: 1, h: 2, q: 1, at: [[0, 0.25, 0]] }] }]);
   const [door] = s.walls.flatMap((w) => w.parts.slice(1)); for (const [x, , y] of door.tris) { assert.ok(Math.abs(Math.hypot(x, y) - 1.98) < 0.01 && y > 1.8); }
 });
+test('a window stands at its own height, but never above the ceiling', () => {
+  const y = (sill, ht = 2.7) => placeOpenings([4], [{ t: 'win', w: 1, h: 1, q: 1, sill }], ht)[0].y;
+  assert.equal(y(undefined), 0.9); assert.equal(y(0), 0); assert.equal(y(1.2), 1.2); assert.ok(Math.abs(y(5) - 1.7) < 1e-9);
+});
