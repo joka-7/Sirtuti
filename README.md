@@ -29,7 +29,8 @@ The app is available in Hebrew (RTL), English and French, with metric or imperia
 - **Several shapes at once:** select with Shift, by dragging an area or with the select button on a phone, then move, copy, recolour, lock or delete them together.
 - **3D view:** see the rooms with their wall heights, doors and windows, turn and zoom, and save a picture for the client.
 - **Site photos** in project documents, with captions, in Word, PDF, backups and Drive sync.
-- **AI assistant (optional):** describe a space in words, by voice or with a photo of a notebook sketch, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own API key for Gemini, Groq (both have a free one), Claude or OpenAI, kept only on the device, and moves to the next saved service when one fails. Runs on the shared [ModelDispatcher](https://github.com/joka-7/ModelDispatcher) browser agent.
+- **Draw over a plan:** put a photo of a plan under the board, mark one length you know to set its scale, and trace it. Works offline and without AI.
+- **AI assistant (optional):** describe a space in words, by voice, with a photo of a notebook sketch, or with up to five photos of a room and one known length, and it draws the shapes, corrects them and builds the quote. Every answer can be undone in one step. It uses your own API key for Gemini, Groq (both have a free one), Claude or OpenAI, kept only on the device, or a local [Ollama](https://ollama.com) model with nothing leaving the computer, and moves to the next saved service when one fails. Runs on the shared [ModelDispatcher](https://github.com/joka-7/ModelDispatcher) browser agent.
 - Choose what you see: hide the features and drawing details you do not need, light or dark theme, label size.
 - Search, sort and pin sketches. Deleted ones stay in the trash for 30 days.
 - Area and perimeter per shape (each can be hidden), an area summary that can be copied as text.
@@ -74,9 +75,11 @@ web/                         The app (static, no build step)
   app.js                     The app: board, lists, documents, quotes, exports, sync glue
   model.js                   Data rules with no DOM: validation of every sketch, quote arithmetic, conflict rules
   photos.js                  Site photos (IndexedDB)
+  trace.js                   Scale and position of a plan under the board
   view3d.js                  3D view (WebGL, loaded on demand)
   ai.js                      AI assistant (ES module, loaded on demand)
-  ai-photo.js                Reads a photographed sketch for the assistant
+  ai-photo.js                Reads photos of a sketch, plan or room for the assistant
+  ai-local.js                Finds the models of an Ollama on the same computer
   i18n.js                    English and French translations (keys are the Hebrew source strings)
   drive-sync.js              Google Drive sync (ES module, loaded on demand)
   drive-config.js            Google OAuth client ID (empty = no sign-in)
@@ -97,7 +100,7 @@ tests/                       Unit tests (node --test), and browser tests in test
 
 ## Security
 - Every sketch that comes from outside (backup file, Drive, auto-save folder, AI) passes through `cleanRecord` in `web/model.js` before it is stored or drawn. New fields must be added there or they are dropped.
-- The page's Content-Security-Policy (in `web/index.html`, and again in `src-tauri/tauri.conf.json` for the desktop app) blocks inline scripts and limits connections to Google, GitHub and the assistant's AI services. A new outside host must be added in both places.
+- The page's Content-Security-Policy (in `web/index.html`, and again in `src-tauri/tauri.conf.json` for the desktop app) blocks inline scripts and limits connections to Google, GitHub and the assistant's AI services (a local Ollama included). A new outside host must be added in both places.
 - The desktop app can only touch files and folders the user picked in a system dialog. After updating from 0.6.1 or earlier, the auto-save folder has to be picked once more.
 
 ## Development

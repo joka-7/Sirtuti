@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://openidconnect.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/ https://api.github.com https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.groq.com ipc: http://ipc.localhost; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://www.googleapis.com https://openidconnect.googleapis.com https://oauth2.googleapis.com https://accounts.google.com/gsi/ https://api.github.com https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.groq.com http://localhost:11434 ipc: http://ipc.localhost; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>שרטוטי</title>
@@ -39,6 +39,7 @@
   <div class="main" id="main">
     <aside class="sheet" id="sheet" hidden></aside>
     <div class="boardwrap" id="wrap">
+      <div class="bglayer"><img id="bgimg" alt="" hidden></div>
       <svg id="board" xmlns="http://www.w3.org/2000/svg"></svg>
       <button class="backdoc" id="backDoc" hidden></button>
       <div class="histfloat" id="histFloat"></div>
@@ -55,6 +56,7 @@
             <button class="chip" id="dCancel">יציאה</button>
           </div>
         </div>
+        <div class="drawbar" id="bgbar" hidden></div>
         <div class="tools">
           <button class="ib on" id="magBtn" data-feat="magnet" title="הצמדה לפינות" aria-label="הצמדה לפינות"></button>
           <button class="ib" id="pickBtn" data-feat="multi" title="בחירת כמה צורות" aria-label="בחירת כמה צורות" aria-pressed="false"></button>

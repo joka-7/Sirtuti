@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS, layoutOpenings, photoIds, cleanPhoto, GUESS, FORMAT, keepQuote } from '../web/model.js';
+import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS, layoutOpenings, photoIds, cleanPhoto, GUESS, FORMAT, keepFields } from '../web/model.js';
 
 const X = '"><img src=x onerror=alert(1)>';
 const rect = (o = {}) => ({ id: 'a', kind: 'rect', name: 'r', p: { w: 4, h: 3 }, x: 1, y: 2, rot: 0, color: '#2f6fb0', ...o });
@@ -76,10 +76,17 @@ test('documents keep photos by id and accept only pictures', () => {
   assert.ok(cleanPhoto('data:image/jpeg;base64,AAAA'));
   for (const bad of ['data:image/svg+xml;base64,AAAA', 'data:image/jpeg;base64,AA"A', 'https://x.y/z.jpg', 7, null]) assert.equal(cleanPhoto(bad), '');
 });
-test('a quote dropped by an older version comes back, and one removed by this version stays removed', () => {
-  const known = { quote: { items: [] } };
-  assert.equal(keepQuote({ id: 'a' }, known).quote, known.quote); assert.equal(keepQuote({ id: 'a', fmt: FORMAT }, known).quote, undefined);
-  const own = { id: 'a', quote: { items: [1] } }; assert.equal(keepQuote(own, known), own); assert.equal(keepQuote(null, known), null); assert.equal(keepQuote(7, known), 7);
+test('fields dropped by an older version come back, and ones removed by this version stay removed', () => {
+  const known = { quote: { items: [] }, bg: { id: 'p1' } };
+  assert.deepEqual(keepFields({ id: 'a' }, known), { id: 'a', ...known }); assert.deepEqual(keepFields({ id: 'a', fmt: FORMAT }, known), { id: 'a', fmt: FORMAT });
+  assert.deepEqual(keepFields({ id: 'a', fmt: 2 }, known), { id: 'a', fmt: 2, bg: known.bg });   // this one knew quotes but not plans
+  const own = { id: 'a', quote: { items: [1] }, bg: { id: 'p2' } }; assert.equal(keepFields(own, known), own); assert.equal(keepFields(null, known), null); assert.equal(keepFields(7, known), 7);
+});
+test('the plan under a sketch is validated, and its picture counts as used', () => {
+  const bg = { id: 'p1', w: 800, h: 600, x: 1, y: 2, k: 0.01, rot: 90, op: 0.5 }, rec = (b) => cleanRecord({ id: 'a', shapes: [], bg: b });
+  assert.deepEqual(rec({ ...bg, junk: 1 }).bg, bg); assert.deepEqual([...photoIds([rec(bg)])], ['p1']);
+  for (const bad of [null, 'x', { ...bg, id: '"><img>' }, { ...bg, w: 0 }, { ...bg, k: -1 }, { ...bg, k: NaN }]) assert.equal(rec(bad).bg, undefined);
+  assert.deepEqual([rec({ ...bg, op: 9, x: 'a' }).bg.op, rec({ ...bg, op: 9, x: 'a' }).bg.x], [1, 0]);
 });
 test('a window keeps its height above the floor, a door has none', () => {
   const op = (o) => cleanShape(rect({ op: [{ w: 1, h: 1, q: 1, ...o }] })).op[0];
