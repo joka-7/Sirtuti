@@ -40,3 +40,15 @@ test('dragging over the background selects what it touches', async ({ app: page 
   const s = await middle(shapes(page).first()); await page.mouse.click(s.left + 20, s.top + 20); await expect(page.locator('.gn')).toContainText('2');
   await page.click('[data-g=close]'); await expect(page.locator('#pickBtn')).not.toHaveClass(/ on/);
 });
+test('a door and a window are placed by typing the distance from the corner', async ({ app: page }) => {
+  const room = await middle(shapes(page).first()); await page.mouse.click(room.left + 25, room.top + 25);
+  await page.click('details.walls summary'); await page.click('[data-act=opdoor]'); await page.click('[data-act=opwin]');
+  const left = page.getByLabel('משמאל').first(), right = page.getByLabel('מימין').first(), op = async () => (await first(page))[0]?.op;
+  await expect(left).toHaveValue(''); await expect(left).not.toHaveAttribute('placeholder', '');   // not placed yet
+  await left.fill('0.6'); await expect(right).toHaveValue(/^3\.1/); await expect(page.locator('.opd')).toHaveCount(2);
+  await left.press('Tab'); await right.fill('0.25'); await right.press('Tab'); await expect(left).toHaveValue('3.45');
+  await expect.poll(async () => { const [d] = await op() || []; return d?.at && Math.round((d.at[0][1] * 4.5 + 0.4) * 100) / 100; }).toBe(4.25);
+  await left.fill('99'); await left.press('Tab'); await expect(left).toHaveValue('3.7');           // stops at the corner
+  await page.getByLabel('גובה מהרצפה').fill('1.1'); await page.keyboard.press('Tab'); await expect.poll(async () => (await op())[1].sill).toBe(1.1);
+  await page.fill('#op-q0', '2'); await page.press('#op-q0', 'Tab'); await expect(page.locator('.opp')).toHaveCount(4);
+});

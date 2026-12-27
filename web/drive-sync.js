@@ -10,6 +10,8 @@
  *
  * Ported from the KanDOne reference implementation (src/driveSync.js), without the Android native-auth path
  * and the idle-file compaction. Plain ES module with injected dependencies, so it runs under node --test. */
+import { FORMAT, keepQuote } from './model.js';
+
 
 const FILE_PREFIX = 'sirtuti-';
 const PHOTO_PREFIX = 'sirtuti-photo-';   // photos are files of their own (.txt holding a data URL), so an edit never sends them again
@@ -82,15 +84,19 @@ const latestStamp = (document) => Math.max(0, ...Object.values(document.records)
 /** Stamp for the next write: the wall clock, but never earlier than anything already read (a slow clock would lose every edit). */
 export const nextStamp = (now, latestSeen) => Math.max(now, latestSeen + 1);
 
-/** Merge every device's file: the live records, plus the ids whose newest entry is a delete. */
+/** Merge every device's file: the live records, plus the ids whose newest entry is a delete. A device that still runs a
+ *  version without price quotes sends its edits without them, so the quote is taken from the newest entry that knows it. */
 export function mergeDeviceDocuments(documents) {
-  const best = {};
+  const best = {}, knows = {};
   for (const doc of documents) {
-    for (const [id, entry] of Object.entries(doc.records)) best[id] = newer(best[id], { ...entry, device: doc.device });
+    for (const [id, entry] of Object.entries(doc.records)) {
+      const e = { ...entry, device: doc.device }; best[id] = newer(best[id], e);
+      if (e.item && (e.item.fmt >= FORMAT || e.item.quote)) knows[id] = newer(knows[id], e);
+    }
   }
   const entries = Object.entries(best);
   return {
-    items: entries.filter(([, e]) => e.item !== null).map(([, e]) => e.item),
+    items: entries.filter(([, e]) => e.item !== null).map(([id, e]) => keepQuote(e.item, knows[id] && knows[id].item)),
     deletedIds: entries.filter(([, e]) => e.item === null).map(([id]) => id),
   };
 }

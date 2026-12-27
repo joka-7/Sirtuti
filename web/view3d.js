@@ -29,7 +29,7 @@ export function triangulate(P) {
 
 /** A room's doors and windows with their height on the wall: {wall, from, w, y, h, t} in metres, measured along the wall. */
 export const placeOpenings = (lengths, openings, ht) => layoutOpenings(lengths, openings).map((o) => {
-  const h = Math.min(o.h, ht); return { ...o, h, y: o.t === 'win' ? Math.max(0, Math.min(SILL, ht - h - 0.1)) : 0 };
+  const h = Math.min(o.h, ht); return { ...o, h, y: o.t === 'win' ? Math.max(0, o.sill != null ? Math.min(o.sill, ht - h) : Math.min(SILL, ht - h - 0.1)) : 0 };
 });
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);

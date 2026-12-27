@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS, layoutOpenings, photoIds, cleanPhoto, GUESS } from '../web/model.js';
+import { cleanRecord, cleanShape, cleanQuote, cleanBiz, priceQuote, wallArea, isConflict, isExpiredTrash, rateFromDisplay, rateToDisplay, TRASH_DAYS, layoutOpenings, photoIds, cleanPhoto, GUESS, FORMAT, keepQuote } from '../web/model.js';
 
 const X = '"><img src=x onerror=alert(1)>';
 const rect = (o = {}) => ({ id: 'a', kind: 'rect', name: 'r', p: { w: 4, h: 3 }, x: 1, y: 2, rot: 0, color: '#2f6fb0', ...o });
@@ -75,4 +75,13 @@ test('documents keep photos by id and accept only pictures', () => {
   assert.deepEqual(r.blocks, [{ t: 'img', id: 'f1', v: 'x', w: 800, h: 3 }]); assert.deepEqual([...photoIds([r, {}])], ['f1']);
   assert.ok(cleanPhoto('data:image/jpeg;base64,AAAA'));
   for (const bad of ['data:image/svg+xml;base64,AAAA', 'data:image/jpeg;base64,AA"A', 'https://x.y/z.jpg', 7, null]) assert.equal(cleanPhoto(bad), '');
+});
+test('a quote dropped by an older version comes back, and one removed by this version stays removed', () => {
+  const known = { quote: { items: [] } };
+  assert.equal(keepQuote({ id: 'a' }, known).quote, known.quote); assert.equal(keepQuote({ id: 'a', fmt: FORMAT }, known).quote, undefined);
+  const own = { id: 'a', quote: { items: [1] } }; assert.equal(keepQuote(own, known), own); assert.equal(keepQuote(null, known), null); assert.equal(keepQuote(7, known), 7);
+});
+test('a window keeps its height above the floor, a door has none', () => {
+  const op = (o) => cleanShape(rect({ op: [{ w: 1, h: 1, q: 1, ...o }] })).op[0];
+  assert.equal(op({ t: 'win', sill: 0 }).sill, 0); assert.equal(op({ t: 'win', sill: -1 }).sill, undefined); assert.equal(op({ t: 'win', sill: 'x' }).sill, undefined); assert.equal(op({ t: 'door', sill: 1 }).sill, undefined);
 });

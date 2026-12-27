@@ -1,4 +1,4 @@
-import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, layoutOpenings, cleanPhoto, photoIds, HINGE, OUTWARD, GUESS, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
+import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, layoutOpenings, cleanPhoto, photoIds, HINGE, OUTWARD, GUESS, FORMAT, keepQuote, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
 import { photoDb, shrink, photoBytes } from './photos.js';
 
 /* ---------- language ---------- */
@@ -330,7 +330,7 @@ function outline(s,g,T){
   return g.closed||s.kind==='text'?`<polygon class="sel" points="${pts}"/>`:`<polyline class="sel" points="${pts}"/>`;
 }
 function openGrips(s,g,T){ // what a finger or the mouse takes hold of, and while one is moved how far it is from the corners
-  return opens(s,g).map(o=>{ const {a,b,n,len}=openEnds(o,s,g,T),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],on=act&&act.type==='op'&&act.moved&&act.i===o.i&&act.n===o.n;
+  return opens(s,g).map(o=>{ const {a,b,n,len}=openEnds(o,s,g,T),m=[(a[0]+b[0])/2,(a[1]+b[1])/2],on=(act&&act.type==='op'&&act.moved&&act.i===o.i&&act.n===o.n)||(!act&&focusOp===o.i+','+o.n);
     let x=`<g data-opn="${o.i},${o.n}"><path d="M${a.join(' ')}L${b.join(' ')}" stroke="transparent" stroke-width="28"/><circle class="opg" cx="${m[0]}" cy="${m[1]}" r="${len>16?5:3}"/></g>`;
     if(on&&!g.circle){ const p=g.w[o.wall],q=g.w[(o.wall+1)%g.w.length],L=dist(p,q);
       [[0,o.from],[o.from+o.w,L]].forEach(([u,v])=>{ if(v-u<.01) return; const c=(u+v)/2/L,at=k=>[(p[0]+(q[0]-p[0])*c)*T.k+T.ox-n[0]*k,(p[1]+(q[1]-p[1])*c)*T.k+T.oy-n[1]*k],seen=([x,y])=>x>18&&x<W-18&&y>10&&y<H-10,[X,Y]=seen(at(18))?at(18):at(-18); x+=`<text class="opd" x="${X}" y="${Y}" text-anchor="middle" dominant-baseline="central" stroke-width="4">${fL(v-u)}</text>`; }); }
@@ -367,7 +367,7 @@ function gridSVG(T,W,H){
 }
 
 /* ---------- state ---------- */
-let sk=null,sel=null,view={k:40,ox:0,oy:0},magnet=true,W=0,H=0,focusSide=null,draw=null,drawMode='pts';
+let sk=null,sel=null,view={k:40,ox:0,oy:0},magnet=true,W=0,H=0,focusSide=null,focusOp=null,draw=null,drawMode='pts';
 const NOTE=k=>k==='arrow'||k==='text';   // annotations: never counted in areas
 const isOpen=s=>s.kind==='line'||NOTE(s.kind)||(s.kind==='free'&&!!s.p.open);
 let undoS=[],redoS=[],lastJSON='';
@@ -406,7 +406,7 @@ const local={
   del(id){const o=this.read();if(o.sketches&&o.sketches[id]){delete o.sketches[id];this.write(o);}}
 };
 // The record as it is stored and sent elsewhere, without what only matters on this device.
-const plain=s=>{const {id,example,inFolder,...r}=cleanRecord({...s,shapes:s.shapes||[],updated:s.updated||Date.now()});return r;};
+const plain=s=>{const {id,example,inFolder,...r}=cleanRecord({...s,shapes:s.shapes||[],updated:s.updated||Date.now()});return {...r,fmt:FORMAT};};
 try{ // normalize stored records once per start, before anything is drawn
   const o=local.read(); if(o.sketches){ const c={}; Object.values(o.sketches).forEach(x=>{const y=cleanRecord(x); if(y) c[y.id]=y;}); if(JSON.stringify(c)!==JSON.stringify(o.sketches)){o.sketches=c; local.write(o);} }
 }catch(e){}
@@ -489,7 +489,7 @@ const folder={
       if(ph){ if(!have.has(ph[1])){ try{ const d=cleanPhoto(await fs.readTextFile(this.join(e.name))); if(d) await photoDb.put(ph[1],d); }catch(err){} } continue; }
       if(!e.isFile||!/\.sirtuti\.json$/i.test(e.name)) continue;
       try{
-        const d=JSON.parse(await fs.readTextFile(this.join(e.name))),s=cleanRecord(d&&d.sketch);
+        const d=JSON.parse(await fs.readTextFile(this.join(e.name))),raw=d&&d.sketch,s=cleanRecord(keepQuote(raw,raw&&local.all()[raw.id]));
         if(!s) continue;
         seen.add(s.id); m[s.id]=e.name;
         const cur=local.all()[s.id];
@@ -899,7 +899,7 @@ $('#pickBtn').onclick=()=>{ if(picking||multi.length){ select(null); return; } i
 function openPanel(){
   if(picking||multi.length){ focusSide=null; groupPanel(); return; }
   const s=cur();
-  focusSide=null;
+  focusSide=null; focusOp=null;
   if(!s){ if(!sheet.hidden){sheet.hidden=true;mainEl.classList.remove('has-panel');} $('#addGroup').hidden=!!draw; return; }
   sheet.hidden=false; mainEl.classList.add('has-panel'); $('#addGroup').hidden=!!draw||isMobile();
   let h=`<div class="grab"></div><div class="kind">${KIND_LABEL[s.kind]}</div>
@@ -936,13 +936,36 @@ function openPanel(){
   h+=`</div><div class="row"><button class="chip" data-act="dup">${ic('copy')} ${tt("שכפול")}</button><button class="chip" data-act="front">${ic('up')} ${tt("הבא לחזית")}</button><button class="chip" data-act="back">${ic('down')} ${tt("שלח לרקע")}</button><button class="chip danger" data-act="del">${ic('trash')} ${tt("מחיקה")}</button></div>`;
   sheet.innerHTML=h; updInfo();
 }
+// The two corners a door or window is measured from, named by where they are on screen
+function cornerNames(g,wall){
+  const p=g.w[wall],q=g.w[(wall+1)%g.w.length],dx=q[0]-p[0],dy=q[1]-p[1],k=Math.abs(dx)>=Math.abs(dy)-1e-9?[tt("משמאל"),tt("מימין"),dx>0]:[tt("מלמעלה"),tt("מלמטה"),dy>0];
+  return k[2]?[k[0],k[1]]:[k[1],k[0]];
+}
+const MAX_POS=12;
+function placeHTML(s,o,i){
+  const g=geom(s),im=IMP?'text':'decimal',inp=(attr,id,v,ph)=>`<span class="inp"><input ${attr} id="${id}" inputmode="${im}" dir="ltr" value="${esc(v)}" placeholder="${esc(ph)}"></span>`;
+  const rows=g.circle?[]:opens(s,g).filter(x=>x.i===i&&x.n<MAX_POS).sort((a,b)=>a.n-b.n).map(x=>{ const nm=cornerNames(g,x.wall),end=e=>`<label class="fld"><span data-posl="${i},${x.n},${e}">${nm[e]}</span>${inp(`data-pos="${i},${x.n}" data-end="${e}"`,`pos-${i}-${x.n}-${e}`,'','')}</label>`,first=nm[0]===tt("משמאל")||nm[0]===tt("מלמעלה")?0:1;
+    return `<div class="opp"><b>${o.q>1?x.n+1:''}</b>${end(first)}${end(1-first)}</div>`; });
+  if(o.t==='win') rows.push(`<div class="opp"><b></b><label class="fld"><span>${tt("גובה מהרצפה")}</span>${inp(`data-sill="${i}"`,'sill-'+i,o.sill!=null?dispLen(o.sill):'',dispLen(.9))}</label><span></span></div>`);
+  return rows.join('');
+}
+function updPlaces(){ // distances follow the drawing, except in the field being typed in; a place the app guessed is only a grey hint
+  const s=cur(); if(!s||!s.op) return; const g=geom(s); if(g.circle||g.err) return; const Ls=sideLens(g);
+  opens(s,g).forEach(o=>{ const nm=cornerNames(g,o.wall); [o.from,Ls[o.wall]-o.from-o.w].forEach((d,e)=>{ const f=document.getElementById(`pos-${o.i}-${o.n}-${e}`); if(!f) return;
+    sheet.querySelector(`[data-posl="${o.i},${o.n},${e}"]`).textContent=nm[e]; if(f===document.activeElement) return;
+    const v=dispLen(Math.max(0,d)),g0=o.flags&GUESS; f.value=g0?'':v; f.placeholder=g0?v:''; }); });
+}
+function typePlace(s,key,end,v){
+  const [i,n]=key.split(',').map(Number); freeze(s); const o=s.op[i],at=o.at[n]; if(!at) return;
+  const L=sideLens(geom(s))[at[0]],w=Math.min(o.w,L),from=Math.max(0,Math.min(L-w,end?L-w-v:v)); o.at[n]=[at[0],Math.round((from+w/2)/L*1e5)/1e5,at[2]&3];
+}
 function wallsHTML(s){
   const u=IMP?'':`<em>${tt("מ׳")}</em>`,im=IMP?'text':'decimal';
   return `<details class="walls" ${s.ht?'open':''}><summary>${tt("קירות ופתחים")} <b id="p-walls"></b></summary>
     <label class="fld"><span>${tt("גובה קירות")}</span><span class="inp"><input id="f-ht" inputmode="${im}" dir="ltr" value="${s.ht?esc(dispLen(s.ht)):''}" placeholder="${IMP?`8' 0&quot;`:'2.70'}">${u}</span></label>
     ${(s.op||[]).length?`<div class="opn hint"><span></span><span>${tt("רוחב")}</span><span>${tt("גובה")}</span><span>${tt("כמות")}</span><span></span></div>`:''}
-    ${(s.op||[]).map((o,i)=>`<div class="opn"><b>${o.t==='win'?tt("חלון"):tt("דלת")}</b>${['w','h','q'].map(k=>`<span class="inp"><input data-op="${i}" data-k="${k}" id="op-${k}${i}" inputmode="${k==='q'?'numeric':im}" dir="ltr" value="${esc(k==='q'?o.q:dispLen(o[k]))}" aria-label="${esc(k==='w'?tt("רוחב"):k==='h'?tt("גובה"):tt("כמות"))}"></span>`).join('')}<button class="x" data-act="opdel" data-i="${i}" aria-label="${esc(tt("מחיקה"))}">${ic('x')}</button></div>`).join('')}
-    ${(s.op||[]).length&&!geom(s).err?`<div class="hint">${tt("גוררים כל דלת וחלון למקום על הקיר. נגיעה בדלת הופכת את כיוון הפתיחה. מה שעוד לא הוזז מופיע בקו מקווקו ולא נכנס לייצוא.")}</div>`:''}
+    ${(s.op||[]).map((o,i)=>`<div class="opn"><b>${o.t==='win'?tt("חלון"):tt("דלת")}</b>${['w','h','q'].map(k=>`<span class="inp"><input data-op="${i}" data-k="${k}" id="op-${k}${i}" inputmode="${k==='q'?'numeric':im}" dir="ltr" value="${esc(k==='q'?o.q:dispLen(o[k]))}" aria-label="${esc(k==='w'?tt("רוחב"):k==='h'?tt("גובה"):tt("כמות"))}"></span>`).join('')}<button class="x" data-act="opdel" data-i="${i}" aria-label="${esc(tt("מחיקה"))}">${ic('x')}</button></div>`+placeHTML(s,o,i)).join('')}
+    ${(s.op||[]).length&&!geom(s).err?`<div class="hint">${tt("גוררים כל דלת וחלון למקום על הקיר, או מקלידים את המרחק מהפינה. נגיעה בדלת הופכת את כיוון הפתיחה. מה שעוד לא הוזז מופיע בקו מקווקו ולא נכנס לייצוא.")}</div>`:''}
     <div class="row"><button class="chip" data-act="opdoor">${ic('plus')} ${tt("דלת")}</button><button class="chip" data-act="opwin">${ic('plus')} ${tt("חלון")}</button>${s.ht?`<button class="chip" data-act="htall">${tt("אותו גובה לכל החדרים")}</button>`:''}</div></details>`;
 }
 function updInfo(){
@@ -951,13 +974,15 @@ function updInfo(){
   const pe=$('#p-per'); if(pe) pe.textContent=fLU(m.per);
   const c=$('#p-close'); if(c) c.textContent=fLU(g.closeLen||0);
   const wl=$('#p-walls'); if(wl) wl.textContent=s.ht?'· '+fAU(walls(s,g)):'';
-  const e=$('#p-err'); e.hidden=!g.err; e.textContent=g.err;
+  updPlaces(); const e=$('#p-err'); e.hidden=!g.err; e.textContent=g.err;
 }
 sheet.addEventListener('input',e=>{
   const t=e.target,s=cur(); if(!s) return;
   if(t.id==='f-name'){s.name=t.value;}
   else if(t.id==='f-ht'){ if(!t.value.trim()) delete s.ht; else { const v=parseLen(t.value); if(v===null||v<=0) return; s.ht=v; } }
   else if(t.dataset.op!=null){ const k=t.dataset.k,v=k==='q'?num(t.value):parseLen(t.value); if(v===null||v<=0) return; s.op[+t.dataset.op][k]=k==='q'?Math.max(1,Math.round(v)):v; }
+  else if(t.dataset.pos){ const v=parseLen(t.value); if(v===null||v<0) return; typePlace(s,t.dataset.pos,+t.dataset.end,v); }
+  else if(t.dataset.sill!=null){ const o=s.op[+t.dataset.sill]; if(!t.value.trim()) delete o.sill; else { const v=parseLen(t.value); if(v===null||v<0) return; o.sill=v; } }
   else if(t.dataset.f){
     const f=t.dataset.f,v=(f==='rot'||f==='n')?num(t.value):parseLen(t.value); if(v===null) return;
     if(f==='rot') s.rot=normRot(v);
@@ -973,6 +998,7 @@ sheet.addEventListener('input',e=>{
 });
 sheet.addEventListener('change',e=>{
   const t=e.target,s=cur(); if(!s) return;
+  if(t.dataset.k==='q') setTimeout(()=>{ if(cur()!==s) return; const id=document.activeElement&&document.activeElement.id; openPanel(); const f=id&&document.getElementById(id); if(f&&sheet.contains(f)) f.focus(); });   // one row of places for each
   if(t.id==='t-closed'){
     if(!t.checked){ // closed -> open: keep the shape by turning the closing side into a real side
       let x=0,y=0,hd=0,last=0; s.p.segs.forEach(g=>{x+=g.len*Math.cos(hd);y+=g.len*Math.sin(hd);last=hd;hd+=(180-g.ang)*Math.PI/180;});
@@ -1010,8 +1036,8 @@ sheet.addEventListener('click',e=>{
   }
   render(); updInfo(); commit();
 });
-sheet.addEventListener('focusin',e=>{const t=e.target; if(t.dataset&&t.dataset.seg!=null){focusSide=+t.dataset.seg;render();}});
-sheet.addEventListener('focusout',e=>{if(focusSide!=null){focusSide=null;render();}});
+sheet.addEventListener('focusin',e=>{const t=e.target; if(t.dataset&&t.dataset.pos){focusOp=t.dataset.pos;render();} if(t.dataset&&t.dataset.seg!=null){focusSide=+t.dataset.seg;render();}});
+sheet.addEventListener('focusout',e=>{if(focusOp){focusOp=null;render();updPlaces();} if(focusSide!=null){focusSide=null;render();}});
 function removeSel(){ const l=chosen(); if(!l.length) return; sk.shapes=sk.shapes.filter(x=>!l.includes(x)); commit(); select(null); const j=lastJSON; toast(l.length>1?tt("הצורות נמחקו"):tt("הצורה נמחקה"),{label:tt("ביטול"),run:()=>{ if(lastJSON===j) undo(); }}); }
 function select(id){ sel=id; multi=[]; if(picking) setPicking(false); openPanel(); render(); }
 function addCopies(list){
@@ -1283,7 +1309,7 @@ function endPtr(e){
     if(e.type==='pointerup') drawUp(spt(e)); else {draw.prev=null;draw.stroke=null;render();}
     return; }
   const done=act; act=null;
-  if(['drag','rot','op'].includes(done.type)&&done.moved){ commit(); if(done.type==='op') render(); return; }
+  if(['drag','rot','op'].includes(done.type)&&done.moved){ commit(); if(done.type==='op'){ render(); updPlaces(); } return; }
   if(done.type==='box'){ if(e.type==='pointerup'&&done.moved) pickBox(done); else render(); return; }
   if(done.moved||e.type!=='pointerup') return;
   if(done.type==='pan'&&(sel||multi.length)) select(null);

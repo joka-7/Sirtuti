@@ -173,3 +173,10 @@ test('photos are files of their own: listed, read back, never mixed with device 
   await api.removePhoto(list.get('f1')[0].file); assert.equal((await api.listPhotos()).size, 0);
   await api.putPhoto('f2', 'x'); await api.deleteAllSyncedData(); assert.equal(g.files.size, 0);
 });
+test('an edit from a version without quotes keeps the quote, for every reader', () => {
+  const doc = (device, at, item) => ({ version: 1, device, records: { s1: { item, at } } }), q = { items: [] };
+  const read = (...d) => mergeDeviceDocuments(d).items[0], known = doc('B', 1, { id: 's1', name: 'a', quote: q, fmt: 2 });
+  assert.deepEqual([read(known, doc('A', 2, { id: 's1', name: 'b' })).name, read(known, doc('A', 2, { id: 's1', name: 'b' })).quote], ['b', q]);
+  assert.equal(read(known, doc('A', 2, { id: 's1', name: 'b', fmt: 2 })).quote, undefined);
+  assert.deepEqual(mergeDeviceDocuments([known, doc('A', 2, null)]), { items: [], deletedIds: ['s1'] });
+});
