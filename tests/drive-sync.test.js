@@ -178,5 +178,7 @@ test('an edit from a version without quotes keeps the quote, for every reader', 
   const read = (...d) => mergeDeviceDocuments(d).items[0], known = doc('B', 1, { id: 's1', name: 'a', quote: q, fmt: 2 });
   assert.deepEqual([read(known, doc('A', 2, { id: 's1', name: 'b' })).name, read(known, doc('A', 2, { id: 's1', name: 'b' })).quote], ['b', q]);
   assert.equal(read(known, doc('A', 2, { id: 's1', name: 'b', fmt: 2 })).quote, undefined);
+  const plan = { id: 'p1' }, both = read(known, doc('C', 2, { id: 's1', name: 'c', bg: plan, fmt: 3 }), doc('A', 3, { id: 's1', name: 'd', fmt: 2 }));
+  assert.deepEqual([both.name, both.quote, both.bg], ['d', undefined, plan]);   // each field from the newest one that knows it
   assert.deepEqual(mergeDeviceDocuments([known, doc('A', 2, null)]), { items: [], deletedIds: ['s1'] });
 });

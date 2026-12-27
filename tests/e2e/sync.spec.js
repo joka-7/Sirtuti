@@ -1,5 +1,5 @@
 import { test, expect, start, names, rename } from './helpers.js';
-import { newDocWithPhoto } from './photos-helper.js';
+import { newDocWithPhoto, picture } from './photos-helper.js';
 
 /** Google Drive's hidden app folder, in memory, shared by the "devices" of one test. */
 function fakeDrive() {
@@ -63,8 +63,14 @@ test('an edit made by an older version leaves the price quote in place', async (
   const drive = fakeDrive(), a = await device(browser, drive); await edit(a, 'סלון'); await a.context().close();
   const [file] = drive.files.values(), doc = JSON.parse(file.body), [id] = Object.keys(doc.records), { item, at } = doc.records[id];
   item.quote = { items: [{ name: 'צביעה', basis: 'floor', rate: 40 }] }; file.body = JSON.stringify(doc); file.modifiedTime = '900';
-  const { quote, fmt, base, ...old } = item; expect(fmt).toBe(2);
+  const { quote, fmt, base, ...old } = item; expect(fmt).toBe(3);
   drive.files.set('old', { id: 'old', name: 'sirtuti-old.json', modifiedTime: '901', body: JSON.stringify({ version: doc.version, device: 'old', records: { [id]: { item: { ...old, name: 'סלון ישן', updated: item.updated + 5000 }, at: at + 5000 } } }) });
   const b = await device(browser, drive); await expect(b.locator('#skname')).toHaveValue('סלון ישן');
   expect(await b.evaluate(() => Object.values(JSON.parse(localStorage.getItem('sketcher.v1')).sketches)[0].quote.items[0].name)).toBe('צביעה');
+});
+test('a plan under a sketch reaches the other device', async ({ browser }) => {
+  const drive = fakeDrive(), a = await device(browser, drive), buffer = await picture(a, 400, 300);
+  await a.click('#addBtn'); await a.click('#planBtn'); await a.setInputFiles('#bgFile', { name: 'p.png', mimeType: 'image/png', buffer });
+  await a.fill('#bgLen', '5'); await a.click('[data-bg=ok]'); await a.click('[data-bg=done]'); await rename(a, 'תוכנית'); await expect.poll(() => names(a)).toContain('תוכנית'); await sync(a);
+  const b = await device(browser, drive); await expect(b.locator('#skname')).toHaveValue('תוכנית'); await expect(b.locator('#bgimg')).toBeVisible({ timeout: 10000 });
 });

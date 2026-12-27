@@ -1,4 +1,5 @@
 import { test, expect, records, shapes } from './helpers.js';
+import { picture } from './photos-helper.js';
 
 const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 const GEMINI = 'https://generativelanguage.googleapis.com/**', CLAUDE = 'https://api.anthropic.com/**';
@@ -56,6 +57,15 @@ test('a photographed sketch is read first and then drawn', async ({ app: page })
   await expect(page.locator('.aithumb')).toBeVisible(); await page.click('[data-a=send]');
   await expect(shapes(page)).toHaveCount(3); await expect(page.locator('.msg.bot')).toContainText('ציירתי');
   expect(sent[0].contents[0].parts[0].inlineData.mimeType).toBe('image/jpeg'); expect(sent[1].contents[0].parts[0].text).toContain('<photo>סלון 4 על 5</photo>');
+});
+
+test('several photos of a room go together with what was written', async ({ app: page }) => {
+  const sent = await serve(page, GEMINI, [gemini(['חדר']), gemini(['ציירתי'])]);
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); const buffer = await picture(page, 60, 40), file = (n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer });
+  await page.setInputFiles('#aiFile', [1, 2, 3].map(file)); await expect(page.locator('.aithumb img')).toHaveCount(3);
+  await page.locator('[data-a=noimg]').first().click(); await page.setInputFiles('#aiFile', [4, 5, 6, 7].map(file)); await expect(page.locator('.aithumb img')).toHaveCount(5); await expect(page.locator('#toast')).toContainText('עד 5');
+  await say(page, 'הקיר עם החלון 4.20'); await expect(page.locator('.msg.bot')).toContainText('ציירתי'); await expect(page.locator('.msg.me img')).toHaveCount(5);
+  const parts = sent[0].contents[0].parts; expect(parts.filter((p) => p.inlineData)).toHaveLength(5); expect(parts.at(-1).text).toContain('הקיר עם החלון 4.20');
 });
 
 test('stopping an answer keeps the sketch and the chat usable', async ({ app: page }) => {

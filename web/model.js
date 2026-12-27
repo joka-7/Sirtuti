@@ -129,7 +129,14 @@ function cleanBlock(b) {
 /** A photo as it is stored: a JPEG data URL of a sensible size, or '' when it is anything else. */
 export const cleanPhoto = (v) => (typeof v === 'string' && v.length < 4e6 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v) ? v : '');
 /** Ids of the photos these records show. */
-export const photoIds = (records) => new Set(records.flatMap((r) => (r.blocks || []).filter((b) => b.t === 'img').map((b) => b.id)));
+export const photoIds = (records) => new Set(records.flatMap((r) => [...(r.blocks || []).filter((b) => b.t === 'img').map((b) => b.id), ...(r.bg ? [r.bg.id] : [])]));
+/** The plan a sketch is drawn over (see trace.js). */
+function cleanBg(b) {
+  if (!isObj(b) || !validId(b.id) || !(finite(b.w, 0) >= 1) || !(finite(b.h, 0) >= 1) || !(finite(b.k, 0) > 0)) return null;
+  const at = (v) => clamp(finite(v, 0), -1e5, 1e5), out = { id: b.id, w: Math.min(b.w, 1e4), h: Math.min(b.h, 1e4), x: at(b.x), y: at(b.y), k: clamp(b.k, 1e-6, 100), rot: finite(b.rot, 0) % 360, op: clamp(finite(b.op, 0.6), 0.1, 1) };
+  if (b.hide === true) out.hide = true;
+  return out;
+}
 
 /** A sketch or project document that is safe to store, draw and export; null when it is not one. */
 export function cleanRecord(r) {
@@ -144,6 +151,7 @@ export function cleanRecord(r) {
   if (finite(r.deleted, 0) > 0) out.deleted = r.deleted;
   if (typeof r.inFolder === 'string') out.inFolder = r.inFolder;
   const quote = cleanQuote(r.quote); if (quote) out.quote = quote;
+  const bg = cleanBg(r.bg); if (bg) out.bg = bg;
   if (r.kind === 'project') {
     const m = isObj(r.meta) ? r.meta : {};
     out.kind = 'project';
@@ -153,10 +161,17 @@ export function cleanRecord(r) {
   return out;
 }
 
-/** Written on every record that is saved or sent. Versions from before price quotes drop both this mark and the quote. */
-export const FORMAT = 2;
-/** A record edited by such a version, with the quote it dropped put back from the last copy known to have one. */
-export const keepQuote = (r, known) => (isObj(r) && !(r.fmt >= FORMAT) && !r.quote && known && known.quote ? { ...r, quote: known.quote } : r);
+/** Written on every record that is saved or sent. An older version drops the fields that are newer than itself. */
+export const FORMAT = 3;
+const SINCE = { quote: 2, bg: 3 };
+/** The newer fields whose value, or absence, this record can be trusted on. */
+export const knownFields = (r) => Object.keys(SINCE).filter((f) => r.fmt >= SINCE[f] || r[f]);
+/** A record edited by an older version, with the fields it dropped put back from the last copies that knew them. */
+export function keepFields(r, known) {
+  if (!isObj(r)) return r;
+  const has = knownFields(r), back = Object.keys(SINCE).filter((f) => !has.includes(f) && known && known[f]);
+  return back.length ? { ...r, ...Object.fromEntries(back.map((f) => [f, known[f]])) } : r;
+}
 
 /** Business details and price list: the one settings record that syncs between devices. */
 export function cleanBiz(b, defaults = {}) {

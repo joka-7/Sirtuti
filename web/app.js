@@ -1,5 +1,6 @@
-import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, layoutOpenings, cleanPhoto, photoIds, HINGE, OUTWARD, GUESS, FORMAT, keepQuote, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
+import { cleanRecord, cleanQuote, cleanBiz, priceQuote, rateToDisplay, rateFromDisplay, wallArea, isConflict, isExpiredTrash, newId, layoutOpenings, cleanPhoto, photoIds, HINGE, OUTWARD, GUESS, FORMAT, keepFields, CURRENCIES, SETTINGS_ID, TRASH_DAYS } from './model.js';
 import { photoDb, shrink, photoBytes } from './photos.js';
+import { toBoard, toPicture, lean, calibrate, corners } from './trace.js';
 
 /* ---------- language ---------- */
 const LANG=(()=>{try{const v=localStorage.getItem('sirtuti.lang');if(v==='he'||v==='en'||v==='fr')return v;
@@ -489,7 +490,7 @@ const folder={
       if(ph){ if(!have.has(ph[1])){ try{ const d=cleanPhoto(await fs.readTextFile(this.join(e.name))); if(d) await photoDb.put(ph[1],d); }catch(err){} } continue; }
       if(!e.isFile||!/\.sirtuti\.json$/i.test(e.name)) continue;
       try{
-        const d=JSON.parse(await fs.readTextFile(this.join(e.name))),raw=d&&d.sketch,s=cleanRecord(keepQuote(raw,raw&&local.all()[raw.id]));
+        const d=JSON.parse(await fs.readTextFile(this.join(e.name))),raw=d&&d.sketch,s=cleanRecord(keepFields(raw,raw&&local.all()[raw.id]));
         if(!s) continue;
         seen.add(s.id); m[s.id]=e.name;
         const cur=local.all()[s.id];
@@ -770,7 +771,7 @@ let refreshT=null;
 // device's newer work. Waits while the user is mid-edit.
 function afterRemoteSync(){
   const typing=/INPUT|TEXTAREA/.test((document.activeElement||{}).tagName||'');
-  const busy=saveT||saving||docSaveT||(act&&act.type!=='none')||typing||draw||!modalEl.hidden;
+  const busy=saveT||saving||docSaveT||(act&&act.type!=='none')||typing||draw||trace||!modalEl.hidden;
   const L=local.all(),cur=L[sk.id],pd=doc?L[doc.id]:null;
   const skBehind=!sk.example&&cur&&(cur.updated||0)>(sk.updated||0),skGone=!sk.example&&(!cur||cur.deleted)&&!saveT&&!saving;
   const docBehind=doc&&pd&&(pd.updated||0)>(doc.updated||0),docGone=doc&&(!pd||pd.deleted)&&!docSaveT;
@@ -831,8 +832,8 @@ function showAcct(){
 }
 
 /* ---------- history ---------- */
-function snap(){return JSON.stringify({shapes:sk.shapes,quote:sk.quote});}
-function unsnap(j){const o=JSON.parse(j);sk.shapes=o.shapes;if(o.quote)sk.quote=o.quote;else delete sk.quote;}
+function snap(){return JSON.stringify({shapes:sk.shapes,quote:sk.quote,bg:sk.bg});}
+function unsnap(j){const o=JSON.parse(j);sk.shapes=o.shapes;if(o.quote)sk.quote=o.quote;else delete sk.quote; if(o.bg)sk.bg=o.bg;else delete sk.bg;}
 function commit(){
   const j=snap(); if(j===lastJSON) return;
   undoS.push(lastJSON); if(undoS.length>80) undoS.shift(); redoS=[]; lastJSON=j;
@@ -851,22 +852,91 @@ function render(){
   let bodies='',labs='';
   sk.shapes.forEach(s=>{const o=shapeSVG(s,view,{fs:labelPx()});bodies+=o.body;labs+=o.lab;});
   const s=cur();
-  svg.innerHTML=(shows('grid')?gridSVG(view,W,H):'')+bodies+labs+(s?selSVG(s,view):'')+(multi.length?chosen().map(x=>outline(x,geom(x),view)).join(''):'')+boxSVG()+drawOverlay();
+  svg.innerHTML=(shows('grid')?gridSVG(view,W,H):'')+bodies+labs+(s?selSVG(s,view):'')+(multi.length?chosen().map(x=>outline(x,geom(x),view)).join(''):'')+boxSVG()+drawOverlay()+traceSVG();
   let tot=0; sk.shapes.forEach(x=>{if(x.include!==false&&!isOpen(x)){tot+=measures(x,geom(x)).area;}});
   $('#totalA').textContent=fA(tot);
-  $('#empty').hidden=sk.shapes.length>0;
+  drawBg(); $('#empty').hidden=sk.shapes.length>0||!!sk.bg;
   const SU=IMP?FT:1,L=([0.25,0.5,1,2,5,10,20,50,100,200].find(v=>v*SU*view.k>=50)||500)*SU;
   $('#scalebar i').style.width=(L*view.k)+'px'; $('#scalebar span').textContent=IMP?fL(L):(L<1?L.toFixed(2):L)+tt(" מ׳");
 }
 function fit(){
   const r=svg.getBoundingClientRect(); W=r.width; H=r.height;
-  const avH=(isMobile()&&!sheet.hidden)?H*0.48:H;
-  if(!sk.shapes.length){view={k:40,ox:W/2,oy:avH/2};return;}
+  const avH=!isMobile()?H:!sheet.hidden?H*0.48:trace?H*0.68:H;
+  const plan=sk.bg&&!sk.bg.hide?corners(sk.bg):[]; if(!sk.shapes.length&&!plan.length){view={k:40,ox:W/2,oy:avH/2};return;}
   let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
-  sk.shapes.forEach(s=>geom(s).w.forEach(([x,y])=>{x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}));
+  [plan,...sk.shapes.map(s=>geom(s).w)].flat().forEach(([x,y])=>{x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);});
   const bw=Math.max(x1-x0,0.5),bh=Math.max(y1-y0,0.5);
   const k=Math.max(4,Math.min(400,Math.min((W-70)/bw,(avH-110)/bh)));
   view={k,ox:W/2-(x0+x1)/2*k,oy:avH/2-(y0+y1)/2*k+(avH===H?-10:0)};
+}
+
+/* ---------- plan to draw over ---------- */
+// While `trace` is set the board works on the picture: first two points and the length between them, then moving it.
+let trace=null,bgShown='';
+const bgImg=$('#bgimg');
+function drawBg(){
+  const b=sk.bg; if(trace&&!b) setTrace(null);
+  if(!b||(b.hide&&!trace)){ bgImg.hidden=true; return; }
+  if(bgShown!==b.id){ const id=bgShown=b.id; bgImg.hidden=true; bgImg.removeAttribute('src'); photos.get(id).then(d=>{ if(bgShown!==id) return; if(d){ bgImg.src=d; drawBg(); } }); }
+  bgImg.hidden=!bgImg.getAttribute('src'); bgImg.style.width=b.w+'px'; bgImg.style.height=b.h+'px'; bgImg.style.opacity=trace&&trace.step==='scale'?1:b.op;
+  const [x,y]=toBoard(b,[0,0]); bgImg.style.transform=`translate(${x*view.k+view.ox}px,${y*view.k+view.oy}px) rotate(${b.rot}deg) scale(${b.k*view.k})`;
+}
+const endPts=()=>trace.ends.map(p=>{const [x,y]=toBoard(sk.bg,p);return [x*view.k+view.ox,y*view.k+view.oy];});
+function traceSVG(){
+  if(!trace||trace.step!=='scale') return ''; const [a,b]=endPts(),t=$('#bgFlat'); if(t) t.hidden=!tilted();
+  return `<line class="trl" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`+[a,b].map(([x,y])=>`<g data-end><circle class="trh" cx="${x}" cy="${y}" r="16"/><path class="trc" d="M${x-9} ${y}h18M${x} ${y-9}v18"/></g>`).join('');
+}
+const tilted=()=>{const l=Math.abs(lean(sk.bg,...trace.ends));return l>.1&&l<=15;};
+function setTrace(t){
+  trace=t; const el=$('#bgbar'); el.hidden=!t; if(!draw) $('#addGroup').hidden=!!t; if(!t){ el.innerHTML=''; return; }
+  const chip=(k,l)=>`<button class="chip" data-bg="${k}">${l}</button>`;
+  el.innerHTML=t.step==='scale'?`<div class="dhint">${tt("גוררים את שתי הנקודות לשני הקצוות של מידה שידועה לך, וכותבים כמה היא באמת. אפשר לקרב עם שתי אצבעות או עם הגלגלת.")}</div>
+    <div class="drow"><span class="inp"><input id="bgLen" inputmode="${IMP?'text':'decimal'}" dir="ltr" placeholder="${IMP?`12' 6&quot;`:'4.00'}" aria-label="${esc(tt("האורך האמיתי"))}">${IMP?'':`<em>${tt("מ׳")}</em>`}</span><button class="primary" data-bg="ok">${tt("אישור")}</button>${chip('cancel',tt("ביטול"))}</div>
+    <label class="tg" id="bgFlat" hidden><input type="checkbox" id="bgStraight" checked>${tt("ליישר את התמונה לפי הקו")}</label>`
+  :`<div class="dhint">${tt("גרירה על הלוח מזיזה את התוכנית. אחרי „סיום\" משרטטים מעליה. היא לא נכנסת לייצוא.")}</div>
+    <label class="drow"><span>${tt("חוזק התמונה")}</span><input type="range" id="bgOp" min="10" max="100" value="${Math.round(sk.bg.op*100)}"></label>
+    <div class="drow"><button class="primary" data-bg="done">${tt("סיום")}</button>${chip('scale',tt("שינוי מידה"))}${chip('turn',tt("סיבוב 90°"))}${chip('hide',sk.bg.hide?tt("הצגה"):tt("הסתרה"))}${chip('del',tt("הסרת התוכנית"))}</div>`;
+}
+function scaleBg(fresh){ const b=sk.bg; setTrace({step:'scale',fresh,ends:[[b.w*.25,b.h/2],[b.w*.75,b.h/2]]}); fit(); render(); }
+function openPlan(){
+  goBoard(); if(sk.bg){ if(draw) endDraw(); select(null); setTrace({step:'move'}); render(); return; }
+  const f=document.createElement('input'); f.type='file'; f.accept='image/*'; f.id='bgFile'; f.hidden=true; f.onchange=()=>{ if(f.files[0]) addPlan(f.files[0]); f.remove(); }; $('#bgFile')?.remove(); document.body.append(f); f.click();
+}
+async function addPlan(file){
+  const into=sk; toast(tt("מוסיף תמונות…")); let p,id='f'+uid();
+  try{ p=await shrink(file,2400); if(!await photos.put(id,p.data)) throw 0; }catch(e){ toast(tt("לא הצלחתי לקרוא את התמונה")); return; }
+  if(sk!==into) return; $('#toast').hidden=true;
+  if(sk.example) openSketch(newSketch()); if(draw) endDraw(); select(null);
+  const k=10/Math.max(p.w,p.h); let x=0,y=0;
+  if(sk.shapes.length){ const all=sk.shapes.flatMap(s=>geom(s).w),X=all.map(q=>q[0]),Y=all.map(q=>q[1]); x=(Math.min(...X)+Math.max(...X))/2; y=(Math.min(...Y)+Math.max(...Y))/2; }
+  sk.bg={id,w:p.w,h:p.h,x,y,k,rot:0,op:.6}; scaleBg(true);
+}
+function endScale(ok){
+  if(ok){ const v=parseLen($('#bgLen').value),b=v>0&&calibrate(sk.bg,...trace.ends,v,tilted()&&$('#bgStraight').checked); if(!b){ $('#bgLen').focus(); toast(tt("כותבים את האורך האמיתי בין שתי הנקודות")); return; } sk.bg=b; }
+  else if(trace.fresh){ delete sk.bg; setTrace(null); fit(); render(); return; }
+  commit(); setTrace({step:'move'}); fit(); render();
+}
+$('#bgbar').addEventListener('click',e=>{
+  const b=e.target.closest('[data-bg]'); if(!b||!trace) return;
+  switch(b.dataset.bg){
+    case 'ok': endScale(true); return;
+    case 'cancel': endScale(false); return;
+    case 'done': setTrace(null); render(); return;
+    case 'scale': scaleBg(false); return;
+    case 'turn': sk.bg.rot=(sk.bg.rot+90)%360; break;
+    case 'hide': if(sk.bg.hide) delete sk.bg.hide; else sk.bg.hide=true; commit(); setTrace(sk.bg.hide?null:trace); render(); return;
+    case 'del': { delete sk.bg; setTrace(null); render(); commit(); const j=lastJSON; toast(tt("התוכנית הוסרה"),{label:tt("ביטול"),run:()=>{ if(lastJSON===j) undo(); }}); return; }
+  }
+  commit(); render();
+});
+$('#bgbar').addEventListener('input',e=>{ if(e.target.id==='bgOp'){ sk.bg.op=+e.target.value/100; drawBg(); } });
+$('#bgbar').addEventListener('change',e=>{ if(e.target.id==='bgOp') commit(); });
+$('#bgbar').addEventListener('keydown',e=>{ if(e.target.id==='bgLen'&&e.key==='Enter'&&!e.isComposing){ e.preventDefault(); endScale(true); } });
+function leaveTrace(){ if(!trace) return; if(trace.step==='scale'&&trace.fresh) delete sk.bg; setTrace(null); render(); }
+function traceDown(p){
+  if(trace.step==='move'){ act={type:'bg',sx:p.x,sy:p.y,x:sk.bg.x,y:sk.bg.y,moved:false}; return; }
+  const d=endPts().map(q=>Math.hypot(q[0]-p.x,q[1]-p.y)),i=d[0]<=d[1]?0:1;   // the finger may hold it from the side, so it does not cover the spot
+  if(d[i]<=60){ const q=endPts()[i]; act={type:'end',i,dx:q[0]-p.x,dy:q[1]-p.y,moved:true}; } else act={type:'pan',sx:p.x,sy:p.y,ox:view.ox,oy:view.oy,moved:false};
 }
 
 /* ---------- panel ---------- */
@@ -895,7 +965,7 @@ function groupAct(b){
 }
 function selectMany(ids){ if(ids.length<2&&!picking){ select(ids[0]||null); return; } sel=null; multi=ids; openPanel(); render(); }
 function setPicking(on){ picking=on; $('#pickBtn').classList.toggle('on',on); $('#pickBtn').setAttribute('aria-pressed',on); }
-$('#pickBtn').onclick=()=>{ if(picking||multi.length){ select(null); return; } if(draw) endDraw(); const ids=sel?[sel]:[]; setPicking(true); selectMany(ids); if(isMobile()){ fit(); render(); } };
+$('#pickBtn').onclick=()=>{ if(picking||multi.length){ select(null); return; } leaveTrace(); if(draw) endDraw(); const ids=sel?[sel]:[]; setPicking(true); selectMany(ids); if(isMobile()){ fit(); render(); } };
 function openPanel(){
   if(picking||multi.length){ focusSide=null; groupPanel(); return; }
   const s=cur();
@@ -1127,7 +1197,7 @@ function updDrawBar(){
     ?(draw.pts.length<3?tt("גע בלוח כדי לסמן נקודות. אפשר לגרור לפני שמרימים את האצבע."):tt("לסגירת הצורה גע בנקודת ההתחלה (העיגול הגדול). „סיום\" משאיר קו פתוח בנקודה האחרונה."))
     :tt("צייר עם האצבע. אם תסיים ליד נקודת ההתחלה הצורה תיסגר. הקווים מתיישרים אוטומטית.");
 }
-function startDraw(){ select(null); draw={mode:drawMode,pts:[],prev:null,stroke:null}; updDrawBar(); render(); }
+function startDraw(){ leaveTrace(); select(null); draw={mode:drawMode,pts:[],prev:null,stroke:null}; updDrawBar(); render(); }
 function endDraw(){ draw=null; updDrawBar(); $('#addGroup').hidden=false; render(); }
 function finishDraw(closed,P){
   P=P||draw.pts;
@@ -1169,11 +1239,13 @@ function goBoard(){ closeModal(); if(!$('#ai').hidden&&isMobile()) closeAI(); }
 
 /* ---------- adding ---------- */
 function showPicker(){
+  leaveTrace();
   modal(`<h2>${tt("איזו צורה להוסיף?")}<button class="ib" data-close aria-label="${esc(tt("סגירה"))}">${ic('x')}</button></h2><div class="picks">`+
     Object.keys(KIND_LABEL).filter(k=>!NOTE(k)).map(k=>`<button class="pick" data-kind="${k}"><svg viewBox="0 0 40 30">${PICK_ICON[k]}</svg>${KIND_LABEL[k]}</button>`).join('')+
     `</div><div class="picksec">${tt("הערות על הסקיצה")}</div><div class="picks">`+
     Object.keys(KIND_LABEL).filter(NOTE).map(k=>`<button class="pick" data-kind="${k}"><svg viewBox="0 0 40 30">${PICK_ICON[k]}</svg>${KIND_LABEL[k]}</button>`).join('')+
-    `</div><div class="hint" style="margin-top:12px">${tt("הצורה תופיע במרכז הלוח. אחר כך מזינים מידות, גוררים למקום ומסובבים בידית העגולה.")}</div>`);
+    `</div><div class="btnrow"><button class="chip" id="planBtn">${ic('file')} ${sk.bg?tt("התוכנית שברקע"):tt("שרטוט מעל תוכנית מצולמת")}</button></div><div class="hint" style="margin-top:12px">${tt("הצורה תופיע במרכז הלוח. אחר כך מזינים מידות, גוררים למקום ומסובבים בידית העגולה.")}</div>`);
+  $('#planBtn').onclick=openPlan;
 }
 function defParams(kind){
   const p=clone(DEF[kind]); if(!IMP) return p;
@@ -1218,13 +1290,14 @@ svg.addEventListener('pointerdown',e=>{
   const p=spt(e); ptrs.set(e.pointerId,p);
   if(ptrs.size===2){
     const [a,b]=[...ptrs.values()];
-    if(act&&act.moved&&['drag','rot','op'].includes(act.type)) commit();
+    if(act&&act.moved&&['drag','rot','op','bg'].includes(act.type)) commit();
     if(draw){draw.prev=null;draw.stroke=null;}
     act={type:'pinch',d0:Math.hypot(b.x-a.x,b.y-a.y)||1,m0:{x:(a.x+b.x)/2,y:(a.y+b.y)/2},v0:{...view}};
     return;
   }
   if(ptrs.size>2) return;
   if(draw){drawDown(p);return;}
+  if(trace){traceDown(p);return;}
   const on=e.target.closest&&e.target.closest('[data-opn]');
   if(on&&cur()&&!cur().lock){ const s=cur(),g=geom(s),[i,n]=on.dataset.opn.split(',').map(Number),o=opens(s,g).find(x=>x.i===i&&x.n===n); if(o){ act={type:'op',s,i,n,sx:p.x,sy:p.y,grab:onWall(s,g,p,o.wall).d-o.from-o.w/2,moved:false}; return; } }
   const rt=e.target.closest&&e.target.closest('[data-rot]'),sh=e.target.closest&&e.target.closest('[data-id]');
@@ -1252,6 +1325,8 @@ svg.addEventListener('pointermove',e=>{
     view={k,ox:m.x-wx*k,oy:m.y-wy*k}; render(); return;
   }
   if(act.type==='drawing'){ if(draw) drawMove(p); return; }
+  if(act.type==='end'){ if(trace&&trace.ends) trace.ends[act.i]=toPicture(sk.bg,toW({x:p.x+act.dx,y:p.y+act.dy})); render(); return; }
+  if(act.type==='bg'){ if(!sk.bg||(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<3)) return; act.moved=true; sk.bg.x=act.x+(p.x-act.sx)/view.k; sk.bg.y=act.y+(p.y-act.sy)/view.k; render(); return; }
   if(act.type==='pan'){
     if(!act.moved&&Math.hypot(p.x-act.sx,p.y-act.sy)<5) return; act.moved=true;
     view.ox=act.ox+p.x-act.sx; view.oy=act.oy+p.y-act.sy; render();
@@ -1309,7 +1384,7 @@ function endPtr(e){
     if(e.type==='pointerup') drawUp(spt(e)); else {draw.prev=null;draw.stroke=null;render();}
     return; }
   const done=act; act=null;
-  if(['drag','rot','op'].includes(done.type)&&done.moved){ commit(); if(done.type==='op'){ render(); updPlaces(); } return; }
+  if(['drag','rot','op','bg'].includes(done.type)&&done.moved){ commit(); if(done.type==='op'){ render(); updPlaces(); } return; }
   if(done.type==='box'){ if(e.type==='pointerup'&&done.moved) pickBox(done); else render(); return; }
   if(done.moved||e.type!=='pointerup') return;
   if(done.type==='pan'&&(sel||multi.length)) select(null);
@@ -1338,7 +1413,7 @@ document.addEventListener('keydown',e=>{
   }
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!inField){e.preventDefault();e.shiftKey?redo():undo();return;}
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='y'&&!inField){e.preventDefault();redo();return;}
-  if(inField) return; const list=chosen();
+  if(inField) return; if(trace){ if(e.key==='Escape'){ if(trace.step==='scale') endScale(false); else leaveTrace(); } return; } const list=chosen();
   if(mod&&key==='v'&&clip){ e.preventDefault(); clip=addCopies(clip).map(clone); return; }
   if(mod&&key==='a'&&sk.shapes.length){ e.preventDefault(); selectMany(sk.shapes.map(s=>s.id)); return; }
   if(!mod&&!e.altKey){
@@ -1493,6 +1568,7 @@ function copyOf(s){ // independent copy under a new name; the original is untouc
   c.shapes.forEach(x=>{x.id=uid();}); return c;
 }
 function openSketch(s){
+  setTrace(null); bgShown='';
   if(assistant) assistant.reset();
   sk=s; baseOf.set(sk,sk.example?0:sk.updated||0);
   sel=null; multi=[]; if(picking) setPicking(false); $('#skname').value=sk.name||''; sheet.hidden=true; mainEl.classList.remove('has-panel'); if(draw){draw=null;updDrawBar();} $('#addGroup').hidden=false;
@@ -1687,6 +1763,7 @@ function renderDoc(focusI){
   if(focusI!=null){const f=$('#b'+focusI);if(f){f.focus();try{const L=f.value.length;f.setSelectionRange(L,L);}catch(e){}}}
 }
 async function showPhotos(){
+  if(!bgImg.getAttribute('src')){ bgShown=''; drawBg(); }
   for(const im of dpage.querySelectorAll('img[data-photo]:not([src])')){ const d=await photos.get(im.dataset.photo); im.closest('.bimg').classList.toggle('none',!d); if(d) im.src=d; else im.closest('.bimg').dataset.none=tt("התמונה עוד לא הגיעה למכשיר הזה"); }
 }
 async function addPhotos(files,after){
@@ -2245,7 +2322,7 @@ function tourSteps(){return [
  {i:'✏️',t:tt("שרטוט ידני"),b:`<ul><li>${tt("„שרטוט ידני\": נקודה אחר נקודה או ביד חופשית, והקווים מתיישרים אוטומטית.")}</li><li>${tt("סוגרים את הצורה בנקודת ההתחלה, או משאירים קו פתוח (קיר, גדר, צנרת).")}</li><li>${tt("אחר כך אפשר לתקן את אורך כל צלע ואת הזוויות בחלונית.")}</li></ul>`},
  {i:'💬',t:tt("טקסט וחצים"),b:`<p>${tt("ב„הוספת צורה\" ← „הערות על הסקיצה\" אפשר להוסיף טקסט חופשי (כמה שורות, בכל גודל וצבע) וחצים. גוררים, מסובבים ומשכפלים אותם כמו כל צורה. הם מופיעים בייצוא ולא נספרים בשטח.")}</p>`},
  {i:'∑',t:tt("שטחים וסה״כ"),b:`<ul><li>${tt("הלחצן למעלה מציג את סה״כ השטח. לחיצה עליו פותחת טבלה שאפשר להעתיק כטקסט.")}</li><li>${tt("לכל צורה אפשר להסתיר מידות, שטח או היקף, ולבחור אם היא נכללת בסה״כ.")}</li><li>${tt("ב„הגדרות\" בוחרים מטרי או רגל ואינץ׳. המידות נשמרות במדויק ורק התצוגה משתנה.")}</li></ul>`},
- {i:'₪',t:tt("הצעת מחיר ועוזר AI"),b:`<ul><li>${tt("„הצעת מחיר\": בוחרים עבודה ומחיר, והכמויות נלקחות מהסקיצה. מוסיפים הנחה ומע״מ ושולחים PDF ללקוח.")}</li><li>${tt("לצביעת קירות ממלאים גובה קירות, ומוסיפים דלתות וחלונות: גוררים אותם למקום, והשטח שלהם יורד מהקיר.")}</li><li>${tt("„עוזר AI\" משרטט לפי תיאור, הכתבה או צילום של סקיצה מהמחברת. צריך מפתח אישי, ויש גם בחינם.")}</li><li>${tt("לא צריך הכול? ב„הגדרות ותצוגה\" בוחרים מה להציג.")}</li></ul>`},
+ {i:'₪',t:tt("הצעת מחיר ועוזר AI"),b:`<ul><li>${tt("„הצעת מחיר\": בוחרים עבודה ומחיר, והכמויות נלקחות מהסקיצה. מוסיפים הנחה ומע״מ ושולחים PDF ללקוח.")}</li><li>${tt("לצביעת קירות ממלאים גובה קירות, ומוסיפים דלתות וחלונות: גוררים אותם למקום, והשטח שלהם יורד מהקיר.")}</li><li>${tt("„עוזר AI\" משרטט לפי תיאור, הכתבה או צילום של סקיצה מהמחברת. צריך מפתח אישי, ויש גם בחינם.")}</li><li>${tt("יש צילום של תוכנית? ב„הוספת צורה\" בוחרים „שרטוט מעל תוכנית מצולמת\", מסמנים מידה אחת ומשרטטים מעליה.")}</li><li>${tt("לא צריך הכול? ב„הגדרות ותצוגה\" בוחרים מה להציג.")}</li></ul>`},
  {i:'📁',t:tt("שמירה והסקיצות שלי"),b:`<ul><li>${tt("הכול נשמר אוטומטית. כל הסקיצות נמצאות ב„הסקיצות שלי\".")}</li><li>${tt("משם פותחים, מחפשים, משכפלים ומוחקים. מה שנמחק מחכה 30 יום בפח. גיבוי וייבוא נמצאים בתפריט.")}</li><li>${tt("אפשר להתחבר לחשבון Google כדי לסנכרן בין מכשירים, ובאפליקציה למחשב לשמור אוטומטית לתיקייה.")}</li></ul>`},
  {i:'📤',t:tt("ייצוא ומסמכי פרויקט"),b:`<ul><li>${tt("כפתור ההורדה: תמונה, PDF, או קובץ סקיצה שאפשר לפתוח ולערוך שוב. אפשר לבחור אם התאריך יופיע בכותרת.")}</li><li>${tt("„מסמכי פרויקט\" (בחלון „הסקיצות שלי\"): סיכום ביקור עם לקוח, כתובת, טקסט, משימות, תמונות מהשטח וסקיצות, וטבלת שטחים אוטומטית. מייצאים ל-Word או PDF.")}</li></ul>`}
 ];}
@@ -2262,7 +2339,7 @@ function maybeTour(){ let seen=true; try{seen=!!localStorage.getItem(TOUR_K);}ca
 
 /* ---------- menu, settings, business details ---------- */
 function showMore(){
-  const rows=[['folder',tt("הסקיצות שלי"),showList],...(shows('docs')?[['file',tt("מסמכי פרויקט"),showProjects]]:[]),...(shows('v3d')?[['cube',tt("תצוגת תלת־ממד"),open3d]]:[]),null,
+  const rows=[['folder',tt("הסקיצות שלי"),showList],...(shows('docs')?[['file',tt("מסמכי פרויקט"),showProjects]]:[]),...(shows('v3d')?[['cube',tt("תצוגת תלת־ממד"),open3d]]:[]),['file',tt("שרטוט מעל תוכנית"),openPlan],null,
     ['gear',tt("הגדרות ותצוגה"),showSettings],['brief',tt("פרטי העסק ומחירון"),()=>showBiz()],...(cloud.configured()?[['sync',tt("חשבון וסנכרון"),showAcct]]:[]),null,
     ['dl',tt("גיבוי לקובץ"),async()=>backupOut((await store.list()).filter(x=>!x.example))],['file',tt("ייבוא מקובץ"),pickBackup],['monitor',IS_TAURI?tt("עדכונים"):tt("הורדת האפליקציה"),showDownloads],null,
     ['help',tt("מדריך למשתמש חדש"),()=>showTour(0)],...(matchMedia('(pointer:fine)').matches?[['keyboard',tt("קיצורי מקלדת"),showKeys]]:[])];
