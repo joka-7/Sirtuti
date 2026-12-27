@@ -76,3 +76,26 @@ test('stopping an answer keeps the sketch and the chat usable', async ({ app: pa
   await expect(page.locator('[data-a=send]')).toBeVisible(); await expect(page.locator('.msg.bad')).toHaveCount(0); release();
   await say(page, 'היי'); await expect(page.locator('.msg.bot')).toContainText('כאן'); await expect(shapes(page)).toHaveCount(2);
 });
+
+test('a model on the same computer reads photos and draws without a key', async ({ app: page }) => {
+  const talk = [{ message: { content: 'חדר 4 על 5' } }, { message: { content: '', tool_calls: [{ function: { name: 'add_shapes', arguments: { shapes: [{ kind: 'rect', params: { w: 5, h: 4 }, x: 0, y: 9 }] } } }] } }, { message: { content: 'ציירתי' } }], sent = []; let up = false;
+  const abilities = { 'plain:latest': ['completion', 'tools'], 'gemma4:latest': ['completion', 'vision', 'tools'], 'tiny:latest': ['completion'] };
+  await page.route('http://localhost:11434/**', (r) => {
+    const q = r.request(), path = new URL(q.url()).pathname; if (!up) return r.abort(); if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
+    if (path === '/api/tags') return r.fulfill({ headers, json: { models: [{ name: 'big:cloud' }, ...Object.keys(abilities).map((name) => ({ name }))] } });
+    if (path === '/api/show') return r.fulfill({ headers, json: { capabilities: abilities[q.postDataJSON().model] } });
+    sent.push(q.postDataJSON()); return r.fulfill({ headers, json: talk.shift() });
+  });
+  await page.click('#aiBtn'); await page.selectOption('#aiSvc', 'ollama'); await expect(page.locator('#ai')).toContainText('OLLAMA_ORIGINS=http://');
+  await page.click('[data-a=savelocal]'); await expect(page.locator('#toast')).toContainText('Ollama לא עונה');
+  up = true; await page.click('[data-a=savelocal]'); await expect(page.locator('#toast')).toContainText('gemma4:latest');
+  await page.setInputFiles('#aiFile', { name: 'a.png', mimeType: 'image/png', buffer: await picture(page, 60, 40) });
+  await expect(page.locator('#aiTo')).toContainText('בלי לצאת ממנו'); await page.click('[data-a=send]');
+  await expect(shapes(page)).toHaveCount(3); await expect(page.locator('.msg.bot')).toContainText('ציירתי');
+  expect(sent.map((s) => s.model)).toEqual(Array(3).fill('gemma4:latest')); expect(sent[0].messages[0].images).toHaveLength(1); expect(sent[0].messages[0].images[0]).not.toContain('data:');
+  await page.click('[data-a=setup]'); await expect(page.locator('select[data-m=ollama] option')).toHaveText(['gemma4:latest', 'plain:latest']);
+  await page.selectOption('select[data-m=ollama]', 'plain:latest'); await page.click('[data-a=back]');
+  await page.setInputFiles('#aiFile', { name: 'a.png', mimeType: 'image/png', buffer: await picture(page, 60, 40) }); await page.click('[data-a=send]');
+  await expect(page.locator('.msg.bad')).toContainText('לא רואה תמונות'); expect(sent).toHaveLength(3);
+  await page.click('[data-a=setup]'); await page.click('[data-a=delkey]'); await expect(page.locator('.svc')).toHaveCount(0);
+});

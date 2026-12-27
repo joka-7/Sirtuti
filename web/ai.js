@@ -3,18 +3,19 @@
  * Sirtuti has no server, so each person uses their own API key. The providers, the fallback between them and the
  * tool loop come from the shared agent package of joka-7/ModelDispatcher (vendor/agent.js). Keys are kept only on
  * this device (or only until the tab closes), are never synced or put in a backup, and each is sent to its own
- * provider alone; the page's Content-Security-Policy blocks every other destination.
+ * provider alone; the page's Content-Security-Policy blocks every other destination. A local Ollama needs no key.
  *
  * What the model returns is treated like an imported file: every shape and quote passes through model.js before
  * it touches the sketch, it can only change the open sketch, and one Undo takes back a whole answer. */
 import { BASES, KINDS, cleanShape, cleanQuote, validId } from './model.js';
 import { AllProvidersExhaustedError, applyModelReplacement, isConfigReady, isProviderConfigured, listModels, loadConfig, modelOptionsFor, PROVIDERS, runWithTools, saveConfig } from './vendor/agent.js';
 import { photoServices, readPhotos } from './ai-photo.js';
+import { LOCAL_URL, localModels } from './ai-local.js';
 import { shrink } from './photos.js';
 
 const KEY = 'sirtuti.ai', OLD_MODEL_KEY = 'sirtuti.ai.model';
-// Services with a free key come first. A local Ollama is left out: a web page on https can rarely reach it.
-const SERVICES = ['gemini', 'groq', 'anthropic', 'openai'];
+// Services with a free key come first; the local one, which takes the most setting up, last.
+const SERVICES = ['gemini', 'groq', 'anthropic', 'openai', 'ollama'];
 const CLAUDE = ['claude-opus-5-6', 'claude-sonnet-5-6'];   // newer than the package's own shortlist
 const MAX_STEPS = 12, MAX_IMAGE_PX = 1568, MAX_IMAGES = 5;
 const REPLY_TOKENS = 16000, REPLY_TOKENS_GROQ = 4096;   // Groq's free tier counts the whole allowance up front
@@ -149,9 +150,9 @@ const modelsFor = (id) => id === 'anthropic' ? [...CLAUDE, ...modelOptionsFor(id
 
 /** The saved services, first choice first. A key saved before there was a choice of services is a bare Anthropic key. */
 export function parseConfig(raw, oldModel) {
-  if (/^sk-ant-/.test(raw)) return { providers: [{ provider: 'anthropic', model: CLAUDE.includes(oldModel) ? oldModel : CLAUDE[0], apiKeys: [raw] }], ollamaUrl: '' };
+  if (/^sk-ant-/.test(raw)) return { providers: [{ provider: 'anthropic', model: CLAUDE.includes(oldModel) ? oldModel : CLAUDE[0], apiKeys: [raw] }], ollamaUrl: LOCAL_URL };
   const cfg = loadConfig({ getItem: () => raw });
-  return { ...cfg, providers: cfg.providers.filter((p) => SERVICES.includes(p.provider) && p.apiKeys.length) };
+  return { ...cfg, providers: cfg.providers.filter((p) => SERVICES.includes(p.provider) && (p.provider === 'ollama' || p.apiKeys.length)), ollamaUrl: LOCAL_URL };
 }
 const config = () => parseConfig(read(KEY), read(OLD_MODEL_KEY));
 const remembered = () => { try { return !store('sessionStorage').getItem(KEY); } catch (e) { return true; } };
@@ -174,28 +175,40 @@ export function createAssistant(root, app) {
   const head = (extra = '') => `<div class="aih">${ic('spark')}<b>${tt('עוזר AI')}</b>${extra}<button class="ib" data-a="close" aria-label="${esc(tt('סגירה'))}">${ic('x')}</button></div>`;
 
   let adding = SERVICES[0];
+  /** Ollama refuses a site it was not told about, so the exact address to allow is shown. The desktop app is allowed already where it is not served over http. */
+  const localSteps = (has) => {
+    const code = (s) => `<code dir="ltr">${esc(s)}</code>`, vars = [...(location.protocol.startsWith('http') ? [`OLLAMA_ORIGINS=${location.origin}`] : []), 'OLLAMA_CONTEXT_LENGTH=16384'];
+    return `<div>2. <a href="https://ollama.com/download" target="_blank" rel="noopener" data-ext="1">${tt('מתקינים את Ollama במחשב הזה')}</a></div>
+      <div>3. ${tt('בשורת הפקודה מורידים מודל שרואה תמונות, למשל')} ${code('ollama pull gemma4')}</div>
+      <div>4. ${tt('מוסיפים משתני סביבה ומפעילים את Ollama מחדש')} (<a href="https://docs.ollama.com/faq#how-do-i-configure-ollama-server" target="_blank" rel="noopener" data-ext="1">${tt('איך עושים את זה')}</a>):<br>${vars.map(code).join('<br>')}</div>
+      <label class="tg"><input type="checkbox" id="aiRemember" ${remembered() ? 'checked' : ''}>${tt('לזכור במכשיר הזה')}</label>
+      <div class="btnrow"><button class="${has ? 'chip' : 'primary'}" data-a="savelocal">${tt('בדיקה והוספה')}</button></div>
+      <div class="hint">${tt('המודל רץ במחשב הזה, ולכן השיחה, התמונות והסקיצה לא יוצאות ממנו. צריך מחשב חזק, והתשובות איטיות ופחות מדויקות. לא עובד מהטלפון.')}</div>
+      <div class="hint">${tt('אם הדפדפן מבקש אישור לגשת לאפליקציות או לרשת המקומית, מאשרים. אם זה לא מתחבר ב-Safari, מנסים ב-Chrome.')}</div>`;
+  };
+  const removal = (p) => p.provider === 'ollama' ? tt('הסרה') : tt('מחיקת המפתח');
   function setup() {
-    const cfg = config(), has = isConfigReady(cfg), info = PROVIDERS[adding];
+    const cfg = config(), has = isConfigReady(cfg), info = PROVIDERS[adding], local = adding === 'ollama';
     const free = (id) => id === 'gemini' || id === 'groq';
     root.innerHTML = head() + `<div class="ailog">
       <div>${tt('כותבים או אומרים מה למדוד, והעוזר משרטט, מתקן ובונה הצעת מחיר. אפשר גם לצלם סקיצה מהמחברת.')}</div>
       ${has ? `<div class="aisvc">${cfg.providers.map((p, i) => `<div class="svc"><b>${esc(PROVIDERS[p.provider].name)}</b><small>${i ? tt('גיבוי') : tt('ראשון')}${p.apiKeys.length > 1 ? ` · ${p.apiKeys.length} ${tt('מפתחות')}` : ''}</small>
-        ${i ? `<button class="chip" data-a="first" data-p="${p.provider}">${tt('להפוך לראשון')}</button>` : ''}<button class="ib" data-a="delkey" data-p="${p.provider}" title="${esc(tt('מחיקת המפתח'))}" aria-label="${esc(tt('מחיקת המפתח'))}: ${esc(PROVIDERS[p.provider].name)}">${ic('trash')}</button>
+        ${i ? `<button class="chip" data-a="first" data-p="${p.provider}">${tt('להפוך לראשון')}</button>` : ''}<button class="ib" data-a="delkey" data-p="${p.provider}" title="${esc(removal(p))}" aria-label="${esc(removal(p))}: ${esc(PROVIDERS[p.provider].name)}">${ic('trash')}</button>
         <select class="f" data-m="${p.provider}" aria-label="${esc(tt('מודל'))}: ${esc(PROVIDERS[p.provider].name)}">${[...new Set([p.model, ...(offered.get(p.provider) || modelsFor(p.provider))])].map((m) => `<option ${m === p.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>`).join('')}</div>
       <div class="hint">${tt('אם השירות הראשון עמוס או נכשל, העוזר עובר לבד לגיבוי.')}</div><div class="btnrow"><button class="primary" data-a="back">${tt('לשיחה')}</button></div><b>${tt('הוספת שירות או מפתח נוסף')}</b>`
-    : `<div class="hint">${tt('כדי להפעיל אותו צריך מפתח: קוד אישי ששירות AI נותן לך. ל-Gemini ול-Groq יש מפתח בחינם.')}</div>`}
-      <label class="fld"><span>1. ${tt('בוחרים שירות')}</span><select class="f" id="aiSvc">${SERVICES.map((id) => `<option value="${id}" ${id === adding ? 'selected' : ''}>${esc(PROVIDERS[id].name)}${free(id) ? ` (${tt('יש חינם')})` : ''}</option>`).join('')}</select></label>
-      <div>2. <a href="${info.infoUrl}" target="_blank" rel="noopener" data-ext="1">${tt('פותחים את האתר, מתחברים ויוצרים מפתח')}</a></div>
+    : local ? '' : `<div class="hint">${tt('כדי להפעיל אותו צריך מפתח: קוד אישי ששירות AI נותן לך. ל-Gemini ול-Groq יש מפתח בחינם.')}</div>`}
+      <label class="fld"><span>1. ${tt('בוחרים שירות')}</span><select class="f" id="aiSvc">${SERVICES.map((id) => `<option value="${id}" ${id === adding ? 'selected' : ''}>${esc(PROVIDERS[id].name)}${free(id) ? ` (${tt('יש חינם')})` : id === 'ollama' ? ` (${tt('בלי מפתח')})` : ''}</option>`).join('')}</select></label>
+      ${local ? localSteps(has) : `<div>2. <a href="${info.infoUrl}" target="_blank" rel="noopener" data-ext="1">${tt('פותחים את האתר, מתחברים ויוצרים מפתח')}</a></div>
       <label class="fld"><span>3. ${tt('מדביקים אותו כאן')}</span><input class="f" type="password" id="aiKey" dir="ltr" autocomplete="off" spellcheck="false" placeholder="${esc(info.placeholder)}"></label>
       <label class="tg"><input type="checkbox" id="aiRemember" ${remembered() ? 'checked' : ''}>${tt('לזכור במכשיר הזה')}</label>
       ${free(adding) ? '' : `<div class="hint">${tt('השימוש מחויב בחשבון שלך בשירות הזה. כדאי להגדיר בו תקרת הוצאה.')}</div>`}
       ${adding === 'gemini' ? `<div class="hint">${tt('במסלול החינמי של Gemini, Google עשויה להשתמש בתוכן כדי לשפר את המוצרים שלה. לא כותבים שם פרטי לקוח.')}</div>` : ''}
-      ${adding === 'groq' ? `<div class="hint">${tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude או OpenAI.')}</div>` : ''}
+      ${adding === 'groq' ? `<div class="hint">${tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude, OpenAI או Ollama.')}</div>` : ''}
       <div class="btnrow"><button class="${has ? 'chip' : 'primary'}" data-a="savekey">${tt('שמירה')}</button></div>
-      <div class="hint">${tt('המפתח נשמר רק כאן: הוא לא מסתנכרן ולא נכנס לגיבוי. לשירות נשלחים השיחה, התמונות שתצרף והסקיצה הפתוחה (צורות, שמות ומחירים), בלי פרטי הלקוח.')}</div></div>`;
+      <div class="hint">${tt('המפתח נשמר רק כאן: הוא לא מסתנכרן ולא נכנס לגיבוי. לשירות נשלחים השיחה, התמונות שתצרף והסקיצה הפתוחה (צורות, שמות ומחירים), בלי פרטי הלקוח.')}</div>`}</div>`;
     for (const p of cfg.providers) if (!offered.has(p.provider)) {
       offered.set(p.provider, null);
-      listModels({ provider: p.provider, model: p.model, apiKey: p.apiKeys[0], ollamaUrl: '' }).then((list) => {
+      (p.provider === 'ollama' ? localModels() : listModels({ provider: p.provider, model: p.model, apiKey: p.apiKeys[0], ollamaUrl: '' })).then((list) => {
         if (!list.length) return; offered.set(p.provider, list);
         const el = $(`select[data-m="${p.provider}"]`); if (!el) return;
         const now = el.value; el.innerHTML = [...new Set([now, ...list])].map((m) => `<option>${esc(m)}</option>`).join(''); el.value = now;
@@ -214,8 +227,10 @@ export function createAssistant(root, app) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   /** Says, before anything is sent, which services will get the photos. */
   function sentTo() {
-    const [first, ...rest] = photoServices(config()).map((id) => esc(PROVIDERS[id].name)); if (!first) return '';
-    return `<div class="hint aihow" id="aiTo">${tt('התמונות יישלחו אל')} ${first}${rest.length ? `, ${tt('ואם הוא נכשל, אל')} ${rest.join(', ')}` : ''}. <button class="linkb" data-a="privacy">${tt('פרטים')}</button></div>`;
+    const ids = photoServices(config()), [first, ...rest] = ids.map((id) => id === 'ollama' ? tt('Ollama במחשב הזה') : esc(PROVIDERS[id].name)); if (!first) return '';
+    const where = ids[0] === 'ollama' ? `${tt('התמונות ייקראו במחשב הזה, בלי לצאת ממנו')}${rest.length ? `. ${tt('אם זה נכשל, הן יישלחו אל')} ${rest.join(', ')}` : ''}`
+      : `${tt('התמונות יישלחו אל')} ${first}${rest.length ? `, ${tt('ואם הוא נכשל, אל')} ${rest.join(', ')}` : ''}`;
+    return `<div class="hint aihow" id="aiTo">${where}. <button class="linkb" data-a="privacy">${tt('פרטים')}</button></div>`;
   }
   function drawInput() {
     $('#aiBottom').innerHTML = (images.length ? `<div class="aithumb">${images.map((src, i) => `<button data-a="noimg" data-i="${i}" title="${esc(tt('הסרה'))}" aria-label="${esc(tt('הסרה'))} ${i + 1}"><img src="${src}" alt="">${ic('x')}</button>`).join('')}</div><div class="hint aihow">${tt('לצילום של חדר כותבים גם מידה אחת ידועה, למשל: הקיר עם החלון הוא 4.20. אפשר לצרף כמה זוויות.')}</div>${sentTo()}` : '')
@@ -238,6 +253,8 @@ export function createAssistant(root, app) {
     const said = last.map((a) => a.error).join(' '), all = (re) => last.every((a) => re.test(a.error));
     const detail = ` (${last.map((a) => `${PROVIDERS[a.provider].name}: ${a.error.slice(0, 160)}`).join('; ')})`;
     if (all(/api[ -_]?key|authenticat|unauthorized|HTTP 401/i)) return tt('המפתח לא התקבל. בדוק אותו בהגדרות העוזר.');
+    if (last.every((a) => a.provider === 'ollama') && all(/failed to fetch|networkerror|load failed/i)) return tt('Ollama לא עונה. בודקים שהוא פועל במחשב הזה ושהכתובת של האתר מוגדרת בו.');
+    if (all(/cannot read images/)) return tt('המודל הזה לא רואה תמונות. בחר בהגדרות העוזר מודל אחר, למשל gemma4.');
     if (all(/failed to fetch|networkerror|load failed|timed? ?out/i)) return tt('אין חיבור לשירות ה-AI. בדוק את האינטרנט.');
     if (/ran out of tokens/.test(said)) return tt('התשובה נקטעה באמצע. נסה לבקש פחות בבת אחת.');
     if (/declined|filtered|stopped: |no answer/.test(said)) return tt('העוזר לא יכול לעזור בבקשה הזו.');
@@ -248,7 +265,7 @@ export function createAssistant(root, app) {
   async function send(textIn) {
     const text = (textIn ?? '').trim(); if ((!text && !images.length) || stream) return;
     const cfg = config(); if (!isConfigReady(cfg)) { setup(); return; }
-    if (images.length && !photoServices(cfg).length) { app.toast(tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude או OpenAI.')); return; }
+    if (images.length && !photoServices(cfg).length) { app.toast(tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude, OpenAI או Ollama.')); return; }
     const mine = ++gen, live = () => mine === gen, sk = app.sketch(), photo = images, ctl = stream = new AbortController();
     log.push({ who: 'me', text, images }); images = []; draft = ''; drawLog(); drawInput();
     let changed = false;
@@ -285,6 +302,17 @@ export function createAssistant(root, app) {
     recog.onend = () => { recog = null; if ($('#aiBottom')) { drawInput(); $('#aiText').focus(); } };
     recog.start(); drawInput();
   }
+  async function addLocal(button) {
+    const keep = $('#aiRemember').checked, mine = gen; button.disabled = true;
+    try {
+      const [model] = await localModels(); if (mine !== gen || !button.isConnected) return;
+      if (!model) { app.toast(tt('Ollama פועל, אבל אין בו מודל מתאים. מורידים אחד, למשל gemma4, ומנסים שוב.')); return; }
+      const cfg = config(), first = !isConfigReady(cfg); offered.delete('ollama');
+      save({ ...cfg, providers: [...cfg.providers.filter((p) => p.provider !== 'ollama'), { provider: 'ollama', model, apiKeys: [] }] }, keep);
+      if (first) chat(); else setup();
+      app.toast(`${tt('נשמר')}: ${model}`);
+    } catch (err) { app.toast(tt('Ollama לא עונה. בודקים שהוא פועל במחשב הזה ושהכתובת של האתר מוגדרת בו.')); } finally { button.disabled = false; }
+  }
   root.addEventListener('input', (e) => { if (e.target.id === 'aiText') { draft = e.target.value; grow(e.target); } });
   root.addEventListener('keydown', (e) => { if (e.target.id === 'aiText' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(pointer:fine)').matches) { e.preventDefault(); send(e.target.value); } });
   root.addEventListener('change', async (e) => {
@@ -306,7 +334,8 @@ export function createAssistant(root, app) {
       case 'privacy': app.privacy(); break;
       case 'new': reset(); break;
       case 'first': { const cfg = config(), at = (p) => p.provider === b.dataset.p; save({ ...cfg, providers: [...cfg.providers.filter(at), ...cfg.providers.filter((p) => !at(p))] }); setup(); break; }
-      case 'delkey': { const cfg = config(); offered.delete(b.dataset.p); save({ ...cfg, providers: cfg.providers.filter((p) => p.provider !== b.dataset.p) }); setup(); app.toast(tt('המפתח נמחק')); break; }
+      case 'delkey': { const cfg = config(); offered.delete(b.dataset.p); save({ ...cfg, providers: cfg.providers.filter((p) => p.provider !== b.dataset.p) }); setup(); app.toast(b.dataset.p === 'ollama' ? tt('השירות הוסר') : tt('המפתח נמחק')); break; }
+      case 'savelocal': addLocal(b); break;
       case 'savekey': {
         const k = $('#aiKey').value.trim(), cfg = config(), first = !isConfigReady(cfg);
         if (!k) { $('#aiKey').focus(); return; }
