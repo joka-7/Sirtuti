@@ -9,7 +9,7 @@ async function call(path, signal, body) {
   return res.json();
 }
 /** Whether a model reports an ability. One that reports nothing (an older Ollama) gets the benefit of the doubt. */
-export const can = (model, ability) => !Array.isArray(model.capabilities) || model.capabilities.includes(ability);
+const can = (model, ability) => !Array.isArray(model.capabilities) || model.capabilities.includes(ability);
 const remote = (m) => Boolean(m.remote_host) || /[-:]cloud$/.test(m.name);
 
 /** The installed models that can run the assistant (it works through tools), those that also see first. */
@@ -18,7 +18,5 @@ export async function localModels(signal) {
   const full = await Promise.all(own.map(async (m) => m.capabilities ? m : { ...await call('/api/show', signal, { model: m.name }).catch(() => ({})), name: m.name }));
   return full.filter((m) => !remote(m) && can(m, 'tools')).sort((a, b) => can(b, 'vision') - can(a, 'vision')).map((m) => m.name);
 }
-/** Ollama does not check this itself, and a model that cannot see could describe a photo it never saw. */
-export async function requireSight(model, signal) {
-  if (!can(await call('/api/show', signal, { model }), 'vision')) throw new Error(`${model} cannot read images`);
-}
+/** How long one request may take. A model on an ordinary computer can need minutes, most of all with photos. */
+export const timeoutFor = (providers) => (providers.some((p) => p.provider === 'ollama') ? 600000 : 90000);

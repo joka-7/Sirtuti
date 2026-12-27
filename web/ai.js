@@ -10,7 +10,7 @@
 import { BASES, KINDS, cleanShape, cleanQuote, validId } from './model.js';
 import { AllProvidersExhaustedError, applyModelReplacement, isConfigReady, isProviderConfigured, listModels, loadConfig, modelOptionsFor, PROVIDERS, runWithTools, saveConfig } from './vendor/agent.js';
 import { photoServices, readPhotos } from './ai-photo.js';
-import { LOCAL_URL, localModels } from './ai-local.js';
+import { LOCAL_URL, localModels, timeoutFor } from './ai-local.js';
 import { shrink } from './photos.js';
 
 const KEY = 'sirtuti.ai', OLD_MODEL_KEY = 'sirtuti.ai.model';
@@ -254,7 +254,7 @@ export function createAssistant(root, app) {
     const detail = ` (${last.map((a) => `${PROVIDERS[a.provider].name}: ${a.error.slice(0, 160)}`).join('; ')})`;
     if (all(/api[ -_]?key|authenticat|unauthorized|HTTP 401/i)) return tt('המפתח לא התקבל. בדוק אותו בהגדרות העוזר.');
     if (last.every((a) => a.provider === 'ollama') && all(/failed to fetch|networkerror|load failed/i)) return tt('Ollama לא עונה. בודקים שהוא פועל במחשב הזה ושהכתובת של האתר מוגדרת בו.');
-    if (all(/cannot read images/)) return tt('המודל הזה לא רואה תמונות. בחר בהגדרות העוזר מודל אחר, למשל gemma4.');
+    if (all(/can't read images/)) return tt('המודל הזה לא רואה תמונות. בחר בהגדרות העוזר מודל אחר, למשל gemma4.');
     if (all(/failed to fetch|networkerror|load failed|timed? ?out/i)) return tt('אין חיבור לשירות ה-AI. בדוק את האינטרנט.');
     if (/ran out of tokens/.test(said)) return tt('התשובה נקטעה באמצע. נסה לבקש פחות בבת אחת.');
     if (/declined|filtered|stopped: |no answer/.test(said)) return tt('העוזר לא יכול לעזור בבקשה הזו.');
@@ -274,12 +274,13 @@ export function createAssistant(root, app) {
       const out = runTool(spec.name, input, { sk, measure: app.measure, polygon: app.polygon, colorAt: app.colorAt, quoteDefaults: app.quoteDefaults });
       changed = true; app.changed(); return out;
     } }));
+    const onModelReplaced = (m) => { save(applyModelReplacement(config(), m)); app.toast(`${tt('המודל הוחלף, כי הקודם כבר לא זמין')}: ${m.to}`); };
     try {
-      const seen = photo.length ? await readPhotos(cfg, photo, text, ctl.signal) : '';
+      const seen = photo.length ? await readPhotos(cfg, photo, text, { signal: ctl.signal, onModelReplaced }) : '';
       const content = `<sketch>${describe(sk, app.measure).replace(/</g, '\\u003c')}</sketch>\n${seen ? `<photo>${seen.replace(/</g, '\\u003c')}</photo>\n` : ''}${text || 'Draw what is in the photos.'}`;
       const res = await runWithTools(cfg, [...messages, { role: 'user', content }], {
         tools, systemInstruction: SYSTEM, maxSteps: MAX_STEPS, signal: ctl.signal, maxTokens: cfg.providers.some((p) => p.provider === 'groq') ? REPLY_TOKENS_GROQ : REPLY_TOKENS,
-        onModelReplaced: (m) => { save(applyModelReplacement(config(), m)); app.toast(`${tt('המודל הוחלף, כי הקודם כבר לא זמין')}: ${m.to}`); },
+        timeoutMs: timeoutFor(cfg.providers), onModelReplaced,
       });
       if (!live()) return;
       if (res.stopReason === 'max_steps') log.push({ who: 'bad', text: tt('עצרתי אחרי הרבה צעדים. בדוק את הסקיצה ונסה בקשה ממוקדת יותר.') });

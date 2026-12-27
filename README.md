@@ -79,7 +79,7 @@ web/                         The app (static, no build step)
   view3d.js                  3D view (WebGL, loaded on demand)
   ai.js                      AI assistant (ES module, loaded on demand)
   ai-photo.js                Reads photos of a sketch, plan or room for the assistant
-  ai-local.js                Finds the models of an Ollama on the same computer
+  ai-local.js                Finds the models of an Ollama on the same computer, and how long to wait for them
   i18n.js                    English and French translations (keys are the Hebrew source strings)
   drive-sync.js              Google Drive sync: what is Sirtuti's own on top of vendor/sync.js
   drive-config.js            Google OAuth client ID (empty = no sign-in)

@@ -59,6 +59,15 @@ test('a photographed sketch is read first and then drawn', async ({ app: page })
   expect(sent[0].contents[0].parts[0].inlineData.mimeType).toBe('image/jpeg'); expect(sent[1].contents[0].parts[0].text).toContain('<photo>סלון 4 על 5</photo>');
 });
 
+test('photos go to the next service when the first one says nothing', async ({ app: page }) => {
+  const first = await serve(page, GEMINI, [{ candidates: [{ finishReason: 'SAFETY' }] }, gemini(['ציירתי'])]);
+  const claude = await serve(page, CLAUDE, [{ content: [{ type: 'text', text: 'חדר 4 על 5' }], stop_reason: 'end_turn' }]);
+  await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); await page.click('[data-a=setup]'); await addKey(page, 'anthropic', CLAUDE_KEY); await page.click('[data-a=back]');
+  await page.setInputFiles('#aiFile', { name: 'a.png', mimeType: 'image/png', buffer: await picture(page, 60, 40) }); await page.click('[data-a=send]');
+  await expect(page.locator('.msg.bot')).toContainText('ציירתי'); expect(claude[0].messages[0].content[0].source.media_type).toBe('image/jpeg');
+  expect(first[1].contents[0].parts[0].text).toContain('<photo>חדר 4 על 5</photo>');
+});
+
 test('several photos of a room go together with what was written', async ({ app: page }) => {
   const sent = await serve(page, GEMINI, [gemini(['חדר']), gemini(['ציירתי'])]);
   await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); const buffer = await picture(page, 60, 40), file = (n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer });
@@ -86,6 +95,7 @@ test('a model on the same computer reads photos and draws without a key', async 
     if (path === '/api/show') return r.fulfill({ headers, json: { capabilities: abilities[q.postDataJSON().model] } });
     sent.push(q.postDataJSON()); return r.fulfill({ headers, json: talk.shift() });
   });
+  await page.evaluate(() => { const f = AbortSignal.timeout.bind(AbortSignal); window.__waits = []; AbortSignal.timeout = (ms) => { window.__waits.push(ms); return f(ms); }; });
   await page.click('#aiBtn'); await page.selectOption('#aiSvc', 'ollama'); await expect(page.locator('#ai')).toContainText('OLLAMA_ORIGINS=http://');
   await page.click('[data-a=savelocal]'); await expect(page.locator('#toast')).toContainText('Ollama לא עונה');
   up = true; await page.click('[data-a=savelocal]'); await expect(page.locator('#toast')).toContainText('gemma4:latest');
@@ -93,6 +103,7 @@ test('a model on the same computer reads photos and draws without a key', async 
   await expect(page.locator('#aiTo')).toContainText('בלי לצאת ממנו'); await page.click('[data-a=send]');
   await expect(shapes(page)).toHaveCount(3); await expect(page.locator('.msg.bot')).toContainText('ציירתי');
   expect(sent.map((s) => s.model)).toEqual(Array(3).fill('gemma4:latest')); expect(sent[0].messages[0].images).toHaveLength(1); expect(sent[0].messages[0].images[0]).not.toContain('data:');
+  expect(await page.evaluate(() => window.__waits.filter((ms) => ms >= 600000).length)).toBeGreaterThanOrEqual(3);   // a slow computer gets minutes for each answer, not one
   await page.click('[data-a=setup]'); await expect(page.locator('select[data-m=ollama] option')).toHaveText(['gemma4:latest', 'plain:latest']);
   await page.selectOption('select[data-m=ollama]', 'plain:latest'); await page.click('[data-a=back]');
   await page.setInputFiles('#aiFile', { name: 'a.png', mimeType: 'image/png', buffer: await picture(page, 60, 40) }); await page.click('[data-a=send]');
