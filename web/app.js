@@ -2131,7 +2131,7 @@ async function openAI(){
   if(!assistant){
     try{
       const m=await import('./ai.js');
-      assistant=m.createAssistant(el,{tt,ic,lang:LANG,toast,close:closeAI,sketch:()=>sk,
+      assistant=m.createAssistant(el,{tt,ic,lang:LANG,toast,close:closeAI,privacy:showPrivacy,sketch:()=>sk,
         measure:s=>{const g=geom(s),x=measures(s,g);return {...x,walls:walls(s,g),points:g.w};},
         polygon:(pts,closed)=>polyToShape(pts,closed),colorAt:i=>PALETTE[i%PALETTE.length],quoteDefaults:newQuote,
         changed:()=>{ if(!cur()) sel=null; fit(); openPanel(); render(); },
@@ -2342,9 +2342,13 @@ function showMore(){
   const rows=[['folder',tt("הסקיצות שלי"),showList],...(shows('docs')?[['file',tt("מסמכי פרויקט"),showProjects]]:[]),...(shows('v3d')?[['cube',tt("תצוגת תלת־ממד"),open3d]]:[]),['file',tt("שרטוט מעל תוכנית"),openPlan],null,
     ['gear',tt("הגדרות ותצוגה"),showSettings],['brief',tt("פרטי העסק ומחירון"),()=>showBiz()],...(cloud.configured()?[['sync',tt("חשבון וסנכרון"),showAcct]]:[]),null,
     ['dl',tt("גיבוי לקובץ"),async()=>backupOut((await store.list()).filter(x=>!x.example))],['file',tt("ייבוא מקובץ"),pickBackup],['monitor',IS_TAURI?tt("עדכונים"):tt("הורדת האפליקציה"),showDownloads],null,
-    ['help',tt("מדריך למשתמש חדש"),()=>showTour(0)],...(matchMedia('(pointer:fine)').matches?[['keyboard',tt("קיצורי מקלדת"),showKeys]]:[])];
+    ['help',tt("מדריך למשתמש חדש"),()=>showTour(0)],['lock',tt("פרטיות"),showPrivacy],...(matchMedia('(pointer:fine)').matches?[['keyboard',tt("קיצורי מקלדת"),showKeys]]:[])];
   modal(`<h2>${tt("תפריט")}${xBtn()}</h2><div class="menu">${rows.map((x,i)=>x?`<button data-m="${i}">${ic(x[0])}<span>${x[1]}</span></button>`:'<hr>').join('')}</div>`);
   modalEl.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>rows[+b.dataset.m][2]());
+}
+function showPrivacy(){
+  modal(`<h2>${tt("פרטיות: לאן התמונות הולכות")}${xBtn()}</h2><div class="priv"><p><b>${tt("לשרטוטי אין שרת, ולכן שום תמונה לא מגיעה למי שמפעיל אותה.")}</b></p><h3>${tt("תוכנית ברקע ותמונות במסמך")}</h3><p>${tt("נשמרות במכשיר הזה. אם מתחברים ל-Google, הן נשמרות גם בתיקייה מוסתרת ב-Drive שלך, שמבין האפליקציות רק שרטוטי ניגשת אליה.")}</p><h3>${tt("קובץ גיבוי ותיקיית שמירה אוטומטית")}</h3><p>${tt("כוללים גם את התמונות. מי שמקבל את הקובץ יכול לראות אותן.")}</p><h3>${tt("תמונות שמצרפים לעוזר ה-AI")}</h3><p>${tt("רק הן נשלחות, ישר מהמכשיר לשירות שבחרת: Google, ‏Anthropic או OpenAI. אם השירות נכשל ושמרת גם אחר, הן נשלחות גם אליו. איתן נשלחות השיחה והסקיצה הפתוחה, בלי שדות הלקוח והכתובת.")}</p><p>${tt("השירות שומר אותן לפי התנאים שלו. במסלול החינמי של Gemini, Google עשויה להשתמש בהן כדי לשפר את המוצרים שלה.")}</p><h3>${tt("מה יורד מהתמונה ומה נשאר")}</h3><p>${tt("נתוני המיקום והמצלמה שהטלפון מצרף לקובץ יורדים. מה שרואים בתמונה נשאר, אז כדאי שלא יופיעו בה אנשים, מסמכים או כתובת.")}</p><h3>${tt("מחיקה")}</h3><p>${tt("תוכנית שהוסרה נשמרת לפחות יום כדי שאפשר יהיה לבטל, ואז מנוקה מהמכשיר ומה-Drive בפתיחה או בסנכרון. קבצי גיבוי שכבר שמרת לא משתנים.")}</p></div>
+    <div class="hint"><a href="https://joka-7.github.io/Sirtuti/privacy.html" target="_blank" rel="noopener" data-ext="1">${tt("למדיניות הפרטיות המלאה")}</a></div>`);
 }
 $('#moreBtn').onclick=showMore;
 function pickBackup(){ const f=document.createElement('input'); f.type='file'; f.accept='.json,application/json'; f.id='bkFile'; f.hidden=true; f.onchange=()=>{ if(f.files[0]) backupIn(f.files[0]); f.remove(); }; $('#bkFile')?.remove(); document.body.append(f); f.click(); }

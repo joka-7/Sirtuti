@@ -9,7 +9,7 @@
  * it touches the sketch, it can only change the open sketch, and one Undo takes back a whole answer. */
 import { BASES, KINDS, cleanShape, cleanQuote, validId } from './model.js';
 import { AllProvidersExhaustedError, applyModelReplacement, isConfigReady, isProviderConfigured, listModels, loadConfig, modelOptionsFor, PROVIDERS, runWithTools, saveConfig } from './vendor/agent.js';
-import { canReadPhotos, readPhotos } from './ai-photo.js';
+import { photoServices, readPhotos } from './ai-photo.js';
 import { shrink } from './photos.js';
 
 const KEY = 'sirtuti.ai', OLD_MODEL_KEY = 'sirtuti.ai.model';
@@ -212,8 +212,13 @@ export function createAssistant(root, app) {
     el.scrollTop = el.scrollHeight;
   }
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  /** Says, before anything is sent, which services will get the photos. */
+  function sentTo() {
+    const [first, ...rest] = photoServices(config()).map((id) => esc(PROVIDERS[id].name)); if (!first) return '';
+    return `<div class="hint aihow" id="aiTo">${tt('התמונות יישלחו אל')} ${first}${rest.length ? `, ${tt('ואם הוא נכשל, אל')} ${rest.join(', ')}` : ''}. <button class="linkb" data-a="privacy">${tt('פרטים')}</button></div>`;
+  }
   function drawInput() {
-    $('#aiBottom').innerHTML = (images.length ? `<div class="aithumb">${images.map((src, i) => `<button data-a="noimg" data-i="${i}" title="${esc(tt('הסרה'))}" aria-label="${esc(tt('הסרה'))} ${i + 1}"><img src="${src}" alt="">${ic('x')}</button>`).join('')}</div><div class="hint aihow">${tt('לצילום של חדר כותבים גם מידה אחת ידועה, למשל: הקיר עם החלון הוא 4.20. אפשר לצרף כמה זוויות.')}</div>` : '')
+    $('#aiBottom').innerHTML = (images.length ? `<div class="aithumb">${images.map((src, i) => `<button data-a="noimg" data-i="${i}" title="${esc(tt('הסרה'))}" aria-label="${esc(tt('הסרה'))} ${i + 1}"><img src="${src}" alt="">${ic('x')}</button>`).join('')}</div><div class="hint aihow">${tt('לצילום של חדר כותבים גם מידה אחת ידועה, למשל: הקיר עם החלון הוא 4.20. אפשר לצרף כמה זוויות.')}</div>${sentTo()}` : '')
       + `<div class="aiin"><button class="ib" data-a="pic" title="${esc(tt('צירוף תמונה'))}" aria-label="${esc(tt('צירוף תמונה'))}">${ic('camera')}</button>
       ${Recognition ? `<button class="ib${recog ? ' rec' : ''}" data-a="mic" title="${esc(tt('הכתבה בקול'))}" aria-label="${esc(tt('הכתבה בקול'))}">${ic('mic')}</button>` : ''}
       <textarea id="aiText" rows="1" placeholder="${esc(tt('כתבו כאן…'))}" aria-label="${esc(tt('כתבו כאן…'))}"></textarea>
@@ -243,7 +248,7 @@ export function createAssistant(root, app) {
   async function send(textIn) {
     const text = (textIn ?? '').trim(); if ((!text && !images.length) || stream) return;
     const cfg = config(); if (!isConfigReady(cfg)) { setup(); return; }
-    if (images.length && !canReadPhotos(cfg)) { app.toast(tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude או OpenAI.')); return; }
+    if (images.length && !photoServices(cfg).length) { app.toast(tt('Groq לא קורא תמונות. לצילום סקיצה צריך Gemini, Claude או OpenAI.')); return; }
     const mine = ++gen, live = () => mine === gen, sk = app.sketch(), photo = images, ctl = stream = new AbortController();
     log.push({ who: 'me', text, images }); images = []; draft = ''; drawLog(); drawInput();
     let changed = false;
@@ -298,6 +303,7 @@ export function createAssistant(root, app) {
       case 'close': app.close(); break;
       case 'setup': stop(); setup(); break;
       case 'back': chat(); break;
+      case 'privacy': app.privacy(); break;
       case 'new': reset(); break;
       case 'first': { const cfg = config(), at = (p) => p.provider === b.dataset.p; save({ ...cfg, providers: [...cfg.providers.filter(at), ...cfg.providers.filter((p) => !at(p))] }); setup(); break; }
       case 'delkey': { const cfg = config(); offered.delete(b.dataset.p); save({ ...cfg, providers: cfg.providers.filter((p) => p.provider !== b.dataset.p) }); setup(); app.toast(tt('המפתח נמחק')); break; }

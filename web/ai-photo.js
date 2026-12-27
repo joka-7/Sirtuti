@@ -20,7 +20,8 @@ const CALLS = {
     { model, max_completion_tokens: MAX, messages: [{ role: 'user', content: [{ type: 'text', text }, ...photos.map((data) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data}` } }))] }] },
     (r) => r.choices?.[0]?.message?.content || ''],
 };
-export const canReadPhotos = (cfg) => cfg.providers.some((p) => CALLS[p.provider] && p.apiKeys.length);
+/** The saved services that can see, in the order they are tried. */
+export const photoServices = (cfg) => cfg.providers.filter((p) => CALLS[p.provider] && p.apiKeys.length).map((p) => p.provider);
 
 async function ask(provider, model, key, [photos, prompt], signal) {
   const [url, headers, body, textOf] = CALLS[provider]({ model, key }, photos, prompt);

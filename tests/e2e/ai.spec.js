@@ -64,6 +64,7 @@ test('several photos of a room go together with what was written', async ({ app:
   await page.click('#aiBtn'); await addKey(page, 'gemini', KEY); const buffer = await picture(page, 60, 40), file = (n) => ({ name: `${n}.png`, mimeType: 'image/png', buffer });
   await page.setInputFiles('#aiFile', [1, 2, 3].map(file)); await expect(page.locator('.aithumb img')).toHaveCount(3);
   await page.locator('[data-a=noimg]').first().click(); await page.setInputFiles('#aiFile', [4, 5, 6, 7].map(file)); await expect(page.locator('.aithumb img')).toHaveCount(5); await expect(page.locator('#toast')).toContainText('עד 5');
+  await expect(page.locator('#aiTo')).toContainText('Gemini'); await page.click('[data-a=privacy]'); await expect(page.locator('#modal')).toContainText('לאן התמונות הולכות'); await page.keyboard.press('Escape');
   await say(page, 'הקיר עם החלון 4.20'); await expect(page.locator('.msg.bot')).toContainText('ציירתי'); await expect(page.locator('.msg.me img')).toHaveCount(5);
   const parts = sent[0].contents[0].parts; expect(parts.filter((p) => p.inlineData)).toHaveLength(5); expect(parts.at(-1).text).toContain('הקיר עם החלון 4.20');
 });
