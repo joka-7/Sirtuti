@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createDriveSync, mergeDeviceDocuments, applyOperations, parseDeviceDocument, nextStamp, DriveSyncError } from '../web/drive-sync.js';
+import { createDriveSync } from '../web/drive-sync.js';
+import { DriveSyncError } from '../web/vendor/sync.js';
 
 /** In-memory Drive appDataFolder + Google endpoints. */
 function fakeGoogle({ pageSize = 1000, user = { sub: 'u1', email: 'a@b.c', name: 'A' } } = {}) {
@@ -38,27 +39,6 @@ function client(google, over = {}) {
   return { api, clock };
 }
 const sk = (id, updated, name = id) => ({ id, name, updated, shapes: [] });
-
-test('merge: newest wins, tie goes to higher device, deletes become tombstones', () => {
-  const a = { device: 'a', records: { s1: { item: sk('s1', 1, 'old'), at: 10 }, s2: { item: sk('s2', 1), at: 10 } } };
-  const b = { device: 'b', records: { s1: { item: sk('s1', 2, 'new'), at: 20 }, s2: { item: null, at: 20 } } };
-  const m = mergeDeviceDocuments([a, b]);
-  assert.deepEqual(m.items.map((i) => i.name), ['new']);
-  assert.deepEqual(m.deletedIds, ['s2']);
-  const tie = mergeDeviceDocuments([{ device: 'a', records: { x: { item: { id: 'x', v: 'a' }, at: 5 } } }, { device: 'b', records: { x: { item: { id: 'x', v: 'b' }, at: 5 } } }]);
-  assert.equal(tie.items[0].v, 'b');
-});
-test('nextStamp never goes behind what was already seen (slow clock)', () => { assert.equal(nextStamp(100, 500), 501); assert.equal(nextStamp(900, 500), 900); });
-test('parse rejects corrupt and newer files instead of treating them as empty', () => {
-  assert.throws(() => parseDeviceDocument({ nope: 1 }), (e) => e.code === 'corrupt-file');
-  assert.throws(() => parseDeviceDocument({ version: 9, device: 'x' }), (e) => e.code === 'unsupported-version');
-  assert.deepEqual(parseDeviceDocument({ version: 1, device: 'x', records: { a: { at: 1, item: { id: 'a' } }, bad: { at: 'x' } } }).records, { a: { at: 1, item: { id: 'a' } } });
-});
-test('applyOperations is pure and keeps deletes as tombstones', () => {
-  const doc = { version: 1, device: 'd', records: {} };
-  const next = applyOperations(doc, [{ type: 'upsert', item: sk('s1', 1) }, { type: 'delete', id: 's2' }], 7);
-  assert.deepEqual(doc.records, {}); assert.equal(next.records.s2.item, null); assert.equal(next.records.s1.at, 7);
-});
 
 test('sign in, write, and read back through a second device (one file per device)', async () => {
   const g = fakeGoogle(); const A = client(g, { device: 'A' }); const B = client(g, { device: 'B' });
@@ -151,7 +131,7 @@ test('deleteAllSyncedData removes every sync file, revokes access and signs out'
   await A.api.signIn(); await B.api.signIn(); await A.api.upsert(sk('s1', 1)); await B.api.upsert(sk('s2', 1));
   g.files.set('other', { id: 'other', name: 'unrelated.json', modifiedTime: 'x', body: '{}' });
   await A.api.deleteAllSyncedData();
-  assert.deepEqual([...g.files.keys()], ['other']); assert.equal(A.api.user(), null);
+  assert.deepEqual([...g.files.keys()], ['other']); let user; A.api.onAuthChange((u) => { user = u; }); assert.equal(user, null);
   await assert.rejects(A.api.upsert(sk('s3', 1)), (e) => e.code === 'signed-out');
 });
 test('sign-out cancels queued writes so they are never sent', async () => {
@@ -160,25 +140,39 @@ test('sign-out cancels queued writes so they are never sent', async () => {
   await assert.rejects(p, (e) => e.code === 'signed-out'); assert.equal(g.files.size, 0);
 });
 test('sign-in is refused when no client id is configured', async () => {
-  const { api } = client(fakeGoogle(), { deps: { clientId: '' } });
   const off = createDriveSync({ clientId: '', fetchImpl: async () => { throw new Error('no'); } });
-  await assert.rejects(off.signIn(), (e) => e instanceof DriveSyncError && e.code === 'not-configured'); assert.equal(off.isConfigured(), false); void api;
+  await assert.rejects(off.signIn(), (e) => e instanceof DriveSyncError && e.code === 'not-configured');
 });
 test('photos are files of their own: listed, read back, never mixed with device files, and deleted with everything else', async () => {
   const g = fakeGoogle(); const { api } = client(g); await api.signIn();
   await api.upsert(sk('s1', 1)); await api.putPhoto('f1', 'data:image/jpeg;base64,AAAA');
   const list = await api.listPhotos(); assert.deepEqual([...list.keys()], ['f1']);
-  assert.equal(await api.getPhoto(list.get('f1')[0].file), 'data:image/jpeg;base64,AAAA');
+  assert.equal(await api.getPhoto(list.get('f1')[0].fileId), 'data:image/jpeg;base64,AAAA');
   assert.deepEqual((await api.loadAll()).items.map((i) => i.id), ['s1']);
-  await api.removePhoto(list.get('f1')[0].file); assert.equal((await api.listPhotos()).size, 0);
+  await api.removePhoto(list.get('f1')[0].fileId); assert.equal((await api.listPhotos()).size, 0);
   await api.putPhoto('f2', 'x'); await api.deleteAllSyncedData(); assert.equal(g.files.size, 0);
 });
-test('an edit from a version without quotes keeps the quote, for every reader', () => {
-  const doc = (device, at, item) => ({ version: 1, device, records: { s1: { item, at } } }), q = { items: [] };
-  const read = (...d) => mergeDeviceDocuments(d).items[0], known = doc('B', 1, { id: 's1', name: 'a', quote: q, fmt: 2 });
-  assert.deepEqual([read(known, doc('A', 2, { id: 's1', name: 'b' })).name, read(known, doc('A', 2, { id: 's1', name: 'b' })).quote], ['b', q]);
-  assert.equal(read(known, doc('A', 2, { id: 's1', name: 'b', fmt: 2 })).quote, undefined);
-  const plan = { id: 'p1' }, both = read(known, doc('C', 2, { id: 's1', name: 'c', bg: plan, fmt: 3 }), doc('A', 3, { id: 's1', name: 'd', fmt: 2 }));
+/** Device files as versions before the shared package wrote them. */
+const put = (g, device, at, item, id = 's1') => g.files.set(device, { id: device, name: `sirtuti-${device}.json`, modifiedTime: '2026-01-01T00:00:00Z', body: JSON.stringify({ version: 1, device, records: { [id]: { item, at } } }) });
+const readAll = async (...entries) => { const g = fakeGoogle(), { api } = client(g, { device: 'R' }); for (const e of entries) put(g, ...e); await api.signIn(); return api.loadAll(); };
+
+test('the files in Drive keep the shape that older versions read and write', async () => {
+  const g = fakeGoogle(), { api } = client(g, { device: 'A' }); put(g, 'A', 5, sk('s0', 1), 's0'); await api.signIn();
+  await api.upsert(sk('s1', 1)); await api.remove('s2');
+  const { records, ...rest } = JSON.parse(g.files.get('A').body);
+  assert.deepEqual(rest, { version: 1, device: 'A' });
+  assert.deepEqual(Object.fromEntries(Object.entries(records).map(([id, e]) => [id, e.item])), { s0: sk('s0', 1), s1: sk('s1', 1), s2: null });
+});
+test('an edit from a version without quotes keeps the quote, for every reader', async () => {
+  const q = { items: [] }, known = ['B', 1, { id: 's1', name: 'a', quote: q, fmt: 2 }], read = async (...d) => (await readAll(...d)).items[0];
+  const kept = await read(known, ['A', 2, { id: 's1', name: 'b' }]); assert.deepEqual([kept.name, kept.quote], ['b', q]);
+  assert.equal((await read(known, ['A', 2, { id: 's1', name: 'b', fmt: 2 }])).quote, undefined);
+  const plan = { id: 'p1' }, both = await read(known, ['C', 2, { id: 's1', name: 'c', bg: plan, fmt: 3 }], ['A', 3, { id: 's1', name: 'd', fmt: 2 }]);
   assert.deepEqual([both.name, both.quote, both.bg], ['d', undefined, plan]);   // each field from the newest one that knows it
-  assert.deepEqual(mergeDeviceDocuments([known, doc('A', 2, null)]), { items: [], deletedIds: ['s1'] });
+  assert.deepEqual(await readAll(known, ['A', 2, null]), { items: [], deletedIds: ['s1'] });
+});
+test('a file that no device has touched for months stays, since it may hold the only copy of a quote', async () => {
+  const g = fakeGoogle(), { api, clock } = client(g, { device: 'R', expiresIn: 1e12 }); put(g, 'B', 1, { id: 's1', quote: { items: [] }, fmt: 2 }); put(g, 'A', 2, { id: 's1' });
+  g.files.get('A').modifiedTime = '2026-12-01T00:00:00Z'; clock.advance(Date.parse('2026-12-01')); await api.signIn();
+  assert.deepEqual((await api.loadAll()).items[0].quote, { items: [] }); assert.ok(g.files.has('B'));
 });

@@ -81,10 +81,11 @@ web/                         The app (static, no build step)
   ai-photo.js                Reads photos of a sketch, plan or room for the assistant
   ai-local.js                Finds the models of an Ollama on the same computer
   i18n.js                    English and French translations (keys are the Hebrew source strings)
-  drive-sync.js              Google Drive sync (ES module, loaded on demand)
+  drive-sync.js              Google Drive sync: what is Sirtuti's own on top of vendor/sync.js
   drive-config.js            Google OAuth client ID (empty = no sign-in)
   vendor/docx.js             Bundled docx library for Word export
   vendor/agent.js            Bundled ModelDispatcher browser agent
+  vendor/sync.js             Bundled @joka-07/drive-sync from local-first-kit
   fonts/                     Rubik (SIL Open Font License)
   sw.js                      Service worker for offline use
   manifest.webmanifest       PWA manifest
@@ -113,6 +114,7 @@ npx playwright install chromium   # once, for the browser tests
 npm run test:e2e             # browser tests
 npm run build:docx           # rebuild web/vendor/docx.js after upgrading docx
 npm run build:agent          # rebuild web/vendor/agent.js after upgrading modeldispatcher-browser-agent
+npm run build:sync           # rebuild web/vendor/sync.js after upgrading @joka-07/drive-sync
 ```
 Tauri prerequisites: https://v2.tauri.app/start/prerequisites/
 
