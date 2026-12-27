@@ -740,9 +740,9 @@ const cloud={d:null,user:null,failed:false,lastSync:0,syncing:null,gen:0,busy:fa
     if(!want.length&&!of('p').length&&!of('x').length&&(this.tidied||!have.size)) return false;
     const there=await this.d.listPhotos(); if(stale()) return false;
     for(const id of of('p')){ const e=await photoDb.get(id),d=cleanPhoto(e&&e.data); if(d&&!there.has(id)) await this.d.putPhoto(id,d); if(stale()) return false; pending.landed(id,{k:'p'}); }
-    for(const id of want){ const f=there.get(id); if(!f) continue; const d=cleanPhoto(await this.d.getPhoto(f[0].file)); if(stale()) return false; if(d){ await photos.put(id,d,true); got=true; } }
+    for(const id of want){ const f=there.get(id); if(!f) continue; const d=cleanPhoto(await this.d.getPhoto(f[0].fileId)); if(stale()) return false; if(d){ await photos.put(id,d,true); got=true; } }
     const old=Date.now()-TRASH_DAYS*86400e3;
-    for(const [id,f] of there){ const x=P[id]&&P[id].k==='x'; if(used.has(id)||!(x||f.every(y=>y.modified&&y.modified<old))) continue; for(const y of f) await this.d.removePhoto(y.file); if(stale()) return got; }
+    for(const [id,f] of there){ const x=P[id]&&P[id].k==='x'; if(used.has(id)||!(x||f.every(y=>y.modifiedAt&&y.modifiedAt<old))) continue; for(const y of f) await this.d.removePhoto(y.fileId); if(stale()) return got; }
     of('x').forEach(id=>pending.landed(id,{k:'x'})); this.tidied=true; return got;
   },
   async signIn(){
