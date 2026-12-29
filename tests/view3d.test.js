@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { triangulate, placeOpenings, buildScene } from '../web/view3d.js';
+import { triangulate, placeOpenings, buildScene, isHidden } from '../web/view3d.js';
 
 const area = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2;
 const filled = (P) => triangulate(P).reduce((t, [i, j, k]) => t + area(P[i], P[j], P[k]), 0);
@@ -52,4 +52,18 @@ test('a round room keeps its door on the circle', () => {
 test('a window stands at its own height, but never above the ceiling', () => {
   const y = (sill, ht = 2.7) => placeOpenings([4], [{ t: 'win', w: 1, h: 1, q: 1, sill }], ht)[0].y;
   assert.equal(y(undefined), 0.9); assert.equal(y(0), 0); assert.equal(y(1.2), 1.2); assert.ok(Math.abs(y(5) - 1.7) < 1e-9);
+});
+test('a rectangle shows its length, width and height once each, wherever they fit', () => {
+  const P = [[0, 0], [4, 0], [4, 3], [0, 3]], room = { pts: P, closed: true, ht: 2.7, color: '#2f6fb0', sides: true };
+  const of = (r) => buildScene([{ ...room, ...r }]).dims.map((d) => [d.text, d.at.length]);
+  assert.deepEqual(of({}), [['↕ 2.70', 4], ['4.00', 2], ['3.00', 2]]);
+  assert.deepEqual(of({ guess: true, sides: false }), [['↕ ≈2.70', 4]]);
+  assert.deepEqual(of({ pts: [[0, 0], [3, 0], [3, 3], [0, 3]] }).slice(1), [['3.00', 2], ['3.00', 2]]);   // a square still has two directions
+  assert.deepEqual(of({ pts: L }).slice(1).map((d) => d[0]), ['6.00', '5.00', '3.00', '3.00', '3.00', '2.00'].filter((v, i, l) => !(v === '3.00' && i === l.lastIndexOf('3.00'))));
+  assert.deepEqual(of({ circle: { x: 0, y: 0, r: 2 }, pts: undefined })[1][0], '⌀ 4.00');
+  assert.deepEqual(buildScene([room], (m) => `${m * 100} cm`).dims[1].text, '400 cm');
+});
+test('a point behind a wall counts as hidden, one in front of it or above it does not', () => {
+  const { walls } = buildScene([{ pts: [[0, 0], [4, 0]], closed: false, ht: 2, color: '#2f6fb0' }]), eye = [2, 1, 5];
+  assert.deepEqual([[2, 1, -3], [2, 1, 1], [2, 8, -3], [30, 1, -3], [2, 1, 0]].map((p) => isHidden(eye, p, walls)), [true, false, false, false, false]);
 });

@@ -2148,20 +2148,22 @@ $('#bnav').addEventListener('click',e=>{ const b=e.target.closest('[data-go]'); 
   switch(b.dataset.go){ case 'add': goBoard(); if(draw) endDraw(); showPicker(); break; case 'draw': goBoard(); startDraw(); break; case 'quote': openQuote(); break; case 'ai': openAI(); break; case 'more': showMore(); } });
 
 /* ---------- 3D view ---------- */
-let wall3d=2.7;   // height used only for drawing rooms that have none; it never changes the sketch or a quote
+let dims3d=true,wall3d=2.7;   // height used only for drawing rooms that have none; it never changes the sketch or a quote
 async function open3d(){
   const list=sk.shapes.filter(s=>s.kind!=='line'&&!NOTE(s.kind)&&!geom(s).err); if(!list.length){ toast(tt("קודם מוסיפים צורה ללוח")); return; }
   let m; try{ m=await import('./view3d.js'); }catch(e){ toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
   const flat=list.some(s=>!s.ht),hasOp=list.some(s=>opens(s,geom(s)).some(o=>o.flags&GUESS));
   modal(`<h2>${tt("תצוגת תלת־ממד")}${xBtn()}</h2>
     <div class="v3"><canvas id="v3gl"></canvas><canvas id="v3tx" tabindex="0" role="img" aria-label="${esc(tt("תצוגת תלת־ממד"))}"></canvas></div>
-    <div class="hint">${tt("זו הסקיצה שלך עם הקירות עומדים, להתרשמות ולהצגה ללקוח. משנים אותה על הלוח, לא כאן.")} ${tt("גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.")}${hasOp?' '+tt("דלתות וחלונות שלא הוזזו למקומם מופיעים במקום משוער."):''}</div>
-    <div class="btnrow">${flat?`<label class="v3h">${tt("גובה קירות לתצוגה")} <input class="f" id="v3h" dir="ltr" value="${esc(dispLen(wall3d))}"></label>`:''}<button class="chip" id="v3top">${tt("מבט מלמעלה")}</button><button class="chip" id="v3home">${tt("איפוס")}</button><button class="primary" id="v3save">${tt("שמירת תמונה")}</button></div>`,true);
+    <div class="hint">${tt("זו הסקיצה שלך עם הקירות עומדים, להתרשמות ולהצגה ללקוח. משנים אותה על הלוח, לא כאן.")} ${tt("גוררים כדי לסובב, צובטים או גוללים כדי להתקרב. שתי אצבעות, או Shift וגרירה, מזיזות.")} ${tt("מידה שאין לה מקום מופיעה כשמתקרבים.")}${flat?' '+tt("הסימן ≈ ליד גובה: גובה לתצוגה בלבד, עוד לא נמדד."):''}${hasOp?' '+tt("דלתות וחלונות שלא הוזזו למקומם מופיעים במקום משוער."):''}</div>
+    <div class="btnrow">${flat?`<label class="v3h">${tt("גובה קירות לתצוגה")} <input class="f" id="v3h" dir="ltr" value="${esc(dispLen(wall3d))}"></label>`:''}<button class="chip" id="v3dim">${tt("מידות")}</button><button class="chip" id="v3top">${tt("מבט מלמעלה")}</button><button class="chip" id="v3home">${tt("איפוס")}</button><button class="primary" id="v3save">${tt("שמירת תמונה")}</button></div>`,true);
   const view=m.createView($('#v3gl'),$('#v3tx'),{rtl:RTL}); if(!view){ closeModal(); toast(tt("לא הצלחתי לפתוח את התלת־ממד")); return; }
   view3d=view;
-  const build=()=>view.setScene(m.buildScene(list.map(s=>{const g=geom(s),room=!isOpen(s); return {pts:g.w,circle:g.circle?{x:s.x,y:s.y,r:g.circle}:null,closed:room,ht:s.ht||wall3d,color:s.color,op:s.op,name:s.name,sub:room&&s.showArea!==false?fAU(measures(s,g).area):''};})));
+  const build=()=>view.setScene(m.buildScene(list.map(s=>{const g=geom(s),room=!isOpen(s); return {pts:g.w,circle:g.circle?{x:s.x,y:s.y,r:g.circle}:null,closed:room,ht:s.ht||wall3d,guess:!s.ht,sides:s.labels!==false,color:s.color,op:s.op,name:s.name,sub:room&&s.showArea!==false?fAU(measures(s,g).area):''};}),fL));
   build(); $('#v3tx').focus({preventScroll:true});
   if(flat) $('#v3h').onchange=e=>{ const v=parseLen(e.target.value); if(v>0&&v<=100){ wall3d=v; build(); } e.target.value=dispLen(wall3d); };
+  const showDims=()=>{ const b=$('#v3dim'); b.classList.toggle('accent',dims3d); b.setAttribute('aria-pressed',dims3d); view.dims(dims3d); }; showDims();
+  $('#v3dim').onclick=()=>{ dims3d=!dims3d; showDims(); };
   $('#v3top').onclick=()=>view.top(); $('#v3home').onclick=()=>view.reset();
   $('#v3save').onclick=async()=>{ try{ if(await saveFile(safeName(sk.name,tt("סקיצה"))+' 3D.png',await view.picture(),'png',tt("תמונה"))==='saved') toast(tt("התמונה נשמרה")); }catch(e){ toast(tt("שמירת הקובץ נכשלה")); } };
 }

@@ -32,3 +32,11 @@ test('the 3D view draws the rooms, turns, and leaves the sketch alone', async ({
   await page.keyboard.press('Escape'); await expect(page.locator('#v3gl')).toHaveCount(0);
   expect((await records(page)).flatMap((r) => r.shapes).some((s) => s.ht)).toBe(false);
 });
+test('the 3D view writes length, width and height, and can hide them', async ({ app: page }) => {
+  await page.evaluate(() => { const f = CanvasRenderingContext2D.prototype.fillText, c = CanvasRenderingContext2D.prototype.clearRect; window.__said = []; CanvasRenderingContext2D.prototype.clearRect = function (...a) { if (this.canvas.id === 'v3tx') window.__said = []; return c.apply(this, a); }; CanvasRenderingContext2D.prototype.fillText = function (s, ...a) { if (this.canvas.id === 'v3tx') window.__said.push(s); return f.call(this, s, ...a); }; });
+  const said = () => page.evaluate(() => window.__said);
+  await page.click('#v3dBtn'); await expect.poll(said).toEqual(expect.arrayContaining(['4.50', '4.40', '7.50', '1.50', '↕ ≈2.70']));
+  await page.fill('#v3h', '3'); await page.press('#v3h', 'Tab'); await expect.poll(said).toContain('↕ ≈3.00');
+  await page.click('#v3top'); await expect.poll(said).toEqual(expect.arrayContaining(['4.50', '4.40', '7.50', '1.50']));
+  await page.click('#v3dim'); await expect.poll(said).not.toContain('4.50'); expect((await said()).some((s) => s.includes('מ״ר'))).toBe(true);
+});
