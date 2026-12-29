@@ -37,11 +37,12 @@ const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const WHITE = [1, 1, 1], INK = [0.2, 0.24, 0.3], DOOR = [0.62, 0.43, 0.27], GLASS = [0.62, 0.8, 0.92];
 
 /**
- * @param {Array} rooms {pts:[[x,y]…] | circle:{x,y,r}, closed, ht, color, op, name, sub}
- * @returns floor and wall triangles, outline segments, labels and bounds. y of the sketch becomes z; up is y.
+ * @param {Array} rooms {pts:[[x,y]…] | circle:{x,y,r}, closed, ht, color, op, name, sub, sides:show its lengths, guess:its height is not measured}
+ * @param {Function} len writes a length in the units of this device
+ * @returns floor and wall triangles, outline segments, labels, dims and bounds. y of the sketch becomes z; up is y.
  */
-export function buildScene(rooms) {
-  const floors = [], walls = [], labels = [], min = [Infinity, Infinity], max = [-Infinity, -Infinity]; let top = 0;
+export function buildScene(rooms, len = (m) => m.toFixed(2)) {
+  const dims = [], floors = [], walls = [], labels = [], min = [Infinity, Infinity], max = [-Infinity, -Infinity]; let top = 0;
   for (const room of rooms) {
     let P = room.circle ? Array.from({ length: CIRCLE_STEPS }, (_, i) => { const t = 2 * Math.PI * i / CIRCLE_STEPS; return [room.circle.x + room.circle.r * Math.cos(t), room.circle.y + room.circle.r * Math.sin(t)]; }) : room.pts;
     const turned = room.closed && area2(P) < 0; if (turned) P = [...P].reverse();
@@ -61,6 +62,7 @@ export function buildScene(rooms) {
     }
     const n = room.closed ? P.length : P.length - 1, lens = [], sides = [];
     for (let i = 0; i < n; i += 1) { const a = P[i], b = P[(i + 1) % P.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); lens.push(L); sides.push([a, b, L]); }
+    dims.push(...roomDims(room, P, sides, len));
     let open = [];
     if (room.op && room.circle) {   // a round wall is one long side; each opening hangs on the step of the circle its middle is on
       const { x, y, r } = room.circle, spot = (d) => [x + (r - 0.02) * Math.cos(d / r), y + (r - 0.02) * Math.sin(d / r)];
@@ -81,10 +83,24 @@ export function buildScene(rooms) {
           const q = o.ends ? upright(o.ends, o.y, o.y + o.h) : quad(o.from, o.from + o.w, o.y, o.y + o.h, off); parts.push({ tris: q.tris, col: o.t === 'win' ? GLASS : DOOR }); lines.push(...q.lines);
         }
       });
-      walls.push({ at: [a[0], 0, a[1]], inward, twoSided: !room.closed, parts, lines });
+      walls.push({ at: [a[0], 0, a[1]], along: [ux, 0, uy], size: L, ht: room.ht, inward, twoSided: !room.closed, parts, lines });
     });
   }
-  return { floors, walls, labels, min, max, top };
+  return { floors, walls, labels, dims: dims.sort((a, b) => b.up - a.up || b.size - a.size), min, max, top };
+}
+/** What to write along the edges of a room: {text, up, size, at:[[from, to, direction into the room]…]}. Equal sides that run the same way are one
+ * measurement with several places it can stand, so a rectangle shows its length and its width once each. */
+function roomDims(room, P, sides, len) {
+  const out = [{ up: true, size: room.ht, text: `↕ ${room.guess ? '≈' : ''}${len(room.ht)}`, at: P.map(([x, y]) => [[x, 0, y], [x, room.ht, y], [0, 0, 0]]) }];
+  if (!room.sides) return out;
+  if (room.circle) return [...out, { up: false, size: room.circle.r * 2, text: `⌀ ${len(room.circle.r * 2)}`, at: P.map(([x, y]) => [[x, 0, y], [x, 0, y], [(room.circle.x - x) / room.circle.r, 0, (room.circle.y - y) / room.circle.r]]) }];
+  for (const [a, b, size] of sides) {
+    if (size < 1e-6) continue;
+    const dir = [(b[0] - a[0]) / size, (b[1] - a[1]) / size], text = len(size), at = [[a[0], 0, a[1]], [b[0], 0, b[1]], room.closed ? [-dir[1], 0, dir[0]] : [0, 0, 0]];
+    const same = out.find((d) => !d.up && d.text === text && Math.abs(d.dir[0] * dir[1] - d.dir[1] * dir[0]) < 0.01);
+    if (same) same.at.push(at); else out.push({ up: false, size, text, dir, at: [at] });
+  }
+  return out;
 }
 function upright([a, b], y0, y1) {
   const q = [[a[0], y0, a[1]], [b[0], y0, b[1]], [b[0], y1, b[1]], [a[0], y1, a[1]]];
@@ -96,10 +112,17 @@ function inside([x, y], P) {
   return hit;
 }
 
+/** Whether one of these walls stands between the eye and a point. */
+export const isHidden = (eye, p, walls) => walls.some((w) => {
+  const ray = sub(p, eye), k = dot(w.inward, sub(w.at, eye)) / (dot(w.inward, ray) || 1e-12); if (k <= 0 || k > 0.999) return false;
+  const hit = eye.map((v, i) => v + ray[i] * k), d = dot(sub(hit, w.at), w.along); return d > 0 && d < w.size && hit[1] < w.ht;
+});
+
 const sub = (a, b) => a.map((v, i) => v - b[i]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+const SPOTS = [0.5, 0.35, 0.65, 0.2, 0.8];   // where along an edge its length may stand, best first
 const HOME = { yaw: 0.55, pitch: 0.85 }, FOV = 0.7;
 
 /** Draw a scene on a canvas. `labels` is a second canvas on top of it for the text. Returns null without WebGL. */
@@ -115,7 +138,7 @@ export function createView(canvas, labels, { rtl = false } = {}) {
   ['p', 'c'].forEach((n, i) => { const l = gl.getAttribLocation(prog, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 24, i * 12); });
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
 
-  let scene = null, floorTris = [0, 0], floorLines = [0, 0], ranges = [], cam = { ...HOME, zoom: 1, pan: [0, 0] }, matrix = null, frame = 0;
+  let scene = null, floorTris = [0, 0], floorLines = [0, 0], ranges = [], showDims = true, cam = { ...HOME, zoom: 1, pan: [0, 0] }, matrix = null, frame = 0;
   function setScene(next) {
     scene = next; const data = []; let count = 0;
     const put = (pts, col) => { const from = count; for (const p of pts) data.push(...p, ...col); count += pts.length; return [from, pts.length]; };
@@ -148,14 +171,34 @@ export function createView(canvas, labels, { rtl = false } = {}) {
     if (floorLines[1]) gl.drawArrays(gl.LINES, ...floorLines);
     seen.forEach((r) => gl.drawArrays(gl.LINES, ...r.lines));
     const t = labels.getContext('2d'); t.clearRect(0, 0, w, h); t.textAlign = 'center'; t.textBaseline = 'middle'; t.lineJoin = 'round'; t.direction = rtl ? 'rtl' : 'ltr'; t.strokeStyle = '#fff'; t.lineWidth = 4 * dpr;
-    const taken = [];
+    const taken = [], free = (b) => !taken.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
     scene.labels.forEach((l) => {
       const p = project(l.at); if (!p) return;
       const rows = [[l.name, 700, 14, '#1c232d'], [l.sub, 600, 12.5, '#b44612']].filter((r) => r[0]);
       const tw = Math.max(...rows.map(([s, wt, size]) => { t.font = `${wt} ${size * dpr}px Rubik, sans-serif`; return t.measureText(s).width; })), box = [p[0] - tw / 2, p[1] - 18 * dpr, p[0] + tw / 2, p[1] + 18 * dpr];
-      if (taken.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return; taken.push(box);
+      if (!free(box)) return; taken.push(box);
       rows.forEach(([s, wt, size, col], i) => { const y = p[1] + (i - (rows.length - 1) / 2) * 18 * dpr; t.font = `${wt} ${size * dpr}px Rubik, sans-serif`; t.strokeText(s, p[0], y); t.fillStyle = col; t.fillText(s, p[0], y); });
     });
+    if (!showDims) return;
+    t.direction = 'ltr'; t.font = `600 ${12.5 * dpr}px Rubik, sans-serif`;
+    const solid = seen.map((r) => r.w), middle = ([a, b]) => a.map((v, i) => (v + b[i]) / 2), far = (at) => Math.hypot(...sub(eye, middle(at)));
+    for (const d of scene.dims) {
+      // a height stands at the right or left end of its room, where a wall is always drawn; a length on the side nearest to the viewer
+      let places = d.at.map((at) => ({ at, ends: at.map(project) })).filter((q) => q.ends[0] && q.ends[1]);
+      if (d.up) { places.sort((a, b) => b.ends[0][0] - a.ends[0][0]); places = [places[0], places.at(-1)].filter(Boolean); } else places.sort((a, b) => far(a.at) - far(b.at));
+      const tw = t.measureText(d.text).width / 2 + 3 * dpr, th = 9 * dpr;
+      for (const [x, y, p] of places.flatMap(({ at: [from, to, into], ends: [a, b] }) => {
+        const flat = from.every((v, k) => v === to[k]); if (!flat && Math.hypot(b[0] - a[0], b[1] - a[1]) < 24 * dpr) return [];   // too short from here: it appears when zooming in
+        return (flat ? [0.5] : SPOTS).map((k) => {   // a little inside its own room, because the next room may share the wall
+          const edge = from.map((v, n) => v + (to[n] - v) * k), step = into.map((v) => v * 0.1), q = project(edge), o = project(edge.map((v, n) => v + step[n]));
+          const move = q && o ? Math.min(6, 13 * dpr / (Math.hypot(o[0] - q[0], o[1] - q[1]) || Infinity)) : 0, p = edge.map((v, n) => v + step[n] * move);
+          return [...(project(p) || [-1, -1]), p];
+        });
+      })) {
+        const box = [x - tw, y - th, x + tw, y + th]; if (box[0] < 0 || box[1] < 0 || box[2] > w || box[3] > h || !free(box) || isHidden(eye, p, solid)) continue;
+        taken.push(box); t.strokeText(d.text, x, y); t.fillStyle = d.up ? '#1f5f99' : '#1c232d'; t.fillText(d.text, x, y); break;
+      }
+    }
   }
   const draw = () => { if (!frame) frame = requestAnimationFrame(render); };
   const turn = (dx, dy) => { cam.yaw -= dx; cam.pitch = Math.min(Math.PI / 2, Math.max(0.15, cam.pitch + dy)); draw(); };
@@ -185,6 +228,7 @@ export function createView(canvas, labels, { rtl = false } = {}) {
   new ResizeObserver(draw).observe(canvas);
   return {
     setScene, zoom,
+    dims(on) { showDims = on; draw(); },
     top() { cam = { yaw: 0, pitch: Math.PI / 2, zoom: 1, pan: [0, 0] }; draw(); },
     reset() { cam = { ...HOME, zoom: 1, pan: [0, 0] }; draw(); },
     /** The current view as a PNG on white. */
